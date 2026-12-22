@@ -7,7 +7,7 @@
 <style>:root{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}img{max-width:100%}</style>
 <title>Wadswick American pool</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="claude:search" content="A leaderboard and scoreboard for 8-ball American pool. Enter two player names, choose how many racks to race to, tap a score to add a rack, and save the result. Players are ranked by rack win percentage once they have played 8 racks. A round-robin tournament mode lists who plays who and keeps a table, and a rules section explains American 8-ball and every foul in expandable boxes. A Wadswick Padel and C.G. Electrical Services page in dark navy with lime accents. Also called a pool league table or rack tracker.">
+<meta name="claude:search" content="A leaderboard and scoreboard for 8-ball American pool. Enter two player names, choose how many racks to race to, tap a score to add a rack, and save the result. Players are ranked by rack win percentage once they have played 8 racks. A round-robin tournament mode lists who plays who and keeps a table, and a rules section explains American 8-ball and every foul in expandable boxes. A Wadswick Padel page in dark navy with lime accents. Also called a pool league table or rack tracker.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Montserrat:wght@400;500;600;700&display=swap">
 <style>
 /* Layout: a scrolling home page in tabbed sections, and a one-screen match view:
@@ -188,6 +188,15 @@ h3 { font-size: 1.25rem; color: var(--muted); }
 .rule[open] summary::after { content: "\2212"; }
 .rule .body { display: grid; gap: 12px; padding: 0 14px 16px; font-size: .9375rem; }
 .rule p { margin: 0; }
+.rack-fig { margin: 0; display: grid; justify-items: center; }
+.rack-fig svg { width: 100%; max-width: 330px; height: auto; }
+.rack-fig text { font-family: var(--font-ui); font-size: 12px; font-weight: 500; fill: var(--muted); }
+.rack-fig .strong { fill: var(--fg); font-weight: 600; }
+.rack-fig .solid { fill: var(--accent); }
+.rack-fig .white { fill: var(--fg); }
+.rack-fig .black { fill: var(--ball-black); stroke: var(--fg); stroke-width: 1.5; }
+.rack-fig .lead { fill: none; stroke: var(--muted); stroke-width: 1; }
+.rack-fig .eight { font-size: 11px; font-weight: 700; fill: var(--ball-black); }
 .rule ul { margin: 0; padding-left: 1.15em; display: grid; gap: 8px; }
 .rule dl { margin: 0; display: grid; gap: 14px; }
 .rule dt { font-weight: 600; }
@@ -529,10 +538,8 @@ input[type="text"], input[type="password"] {
 
 <main class="home" id="home">
   <header class="masthead">
-    <div class="lockup" role="img" aria-label="Wadswick Padel and C.G. Electrical Services">
+    <div class="lockup" role="img" aria-label="Wadswick Padel">
       <img src="wadswick-padel-logo.png" alt="" width="64" height="78">
-      <span class="x" aria-hidden="true">&times;</span>
-      <span class="cg" aria-hidden="true">C.G. Electrical Services</span>
     </div>
     <div>
       <p class="eyebrow">8-ball &middot; American rules</p>
@@ -656,8 +663,22 @@ input[type="text"], input[type="password"] {
     <details class="rule">
       <summary>Racking</summary>
       <div class="body">
+        <figure class="rack-fig"><svg viewBox="0 0 330 294.1" role="img" aria-label="An 8-ball rack seen from above. The triangle points at the breaking end with its front ball on the foot spot. The black 8 is in the middle of the third row. The two back corners hold one solid and one stripe.">
+<defs><clipPath id="rackBall" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></defs>
+<text class="strong" x="165" y="14" text-anchor="middle">Breaking end</text>
+<path class="lead" d="M165 34V20M161 25l4 -5l4 5"/>
+<circle class="solid" cx="165" cy="62" r="19"/><g clip-path="url(#rackBall)"><rect class="white" x="126.5" y="76.8" width="38" height="38"/><rect class="solid" x="126.5" y="87.8" width="38" height="16"/></g><circle class="solid" cx="184.5" cy="95.8" r="19"/><circle class="solid" cx="126" cy="129.5" r="19"/><circle class="black" cx="165" cy="129.5" r="18"/><circle class="white" cx="165" cy="129.5" r="9"/><text class="eight" x="165" y="133.5" text-anchor="middle">8</text><g clip-path="url(#rackBall)"><rect class="white" x="185" y="110.5" width="38" height="38"/><rect class="solid" x="185" y="121.5" width="38" height="16"/></g><g clip-path="url(#rackBall)"><rect class="white" x="87.5" y="144.3" width="38" height="38"/><rect class="solid" x="87.5" y="155.3" width="38" height="16"/></g><circle class="solid" cx="145.5" cy="163.3" r="19"/><g clip-path="url(#rackBall)"><rect class="white" x="165.5" y="144.3" width="38" height="38"/><rect class="solid" x="165.5" y="155.3" width="38" height="16"/></g><circle class="solid" cx="223.5" cy="163.3" r="19"/><circle class="solid" cx="87" cy="197.1" r="19"/><g clip-path="url(#rackBall)"><rect class="white" x="107" y="178.1" width="38" height="38"/><rect class="solid" x="107" y="189.1" width="38" height="16"/></g><g clip-path="url(#rackBall)"><rect class="white" x="146" y="178.1" width="38" height="38"/><rect class="solid" x="146" y="189.1" width="38" height="16"/></g><circle class="solid" cx="204" cy="197.1" r="19"/><g clip-path="url(#rackBall)"><rect class="white" x="224" y="178.1" width="38" height="38"/><rect class="solid" x="224" y="189.1" width="38" height="16"/></g>
+<path class="lead" d="M187 62H209"/>
+<text class="strong" x="213" y="66">On the foot spot</text>
+<path class="lead" d="M87 219.1V230.1M243 219.1V230.1"/>
+<text class="strong" x="87" y="244.1" text-anchor="middle">Solid</text>
+<text class="strong" x="243" y="244.1" text-anchor="middle">Stripe</text>
+<text x="165" y="244.1" text-anchor="middle">back corners</text>
+<circle class="solid" cx="62" cy="278.1" r="8"/><text x="76" y="282.1">Solids 1 to 7</text>
+<g clip-path="url(#rackBall)"><rect class="white" x="184" y="270.1" width="16" height="16"/><rect class="solid" x="184" y="274.6" width="16" height="7"/></g><text x="206" y="282.1">Stripes 9 to 15</text>
+</svg></figure>
         <ul>
-          <li>All fifteen balls go in the triangle, with the front ball on the foot spot.</li>
+          <li>All fifteen balls go in the triangle, with the front ball on the foot spot and the point of the triangle facing the player who is breaking.</li>
           <li>The 8 goes in the middle of the third row.</li>
           <li>One solid and one stripe go in the two back corners. The rest go anywhere.</li>
         </ul>
@@ -843,10 +864,8 @@ input[type="text"], input[type="password"] {
 
 <div class="gate" id="gate" hidden>
   <form class="gate-box" id="gateForm" novalidate>
-    <div class="lockup" role="img" aria-label="Wadswick Padel and C.G. Electrical Services">
+    <div class="lockup" role="img" aria-label="Wadswick Padel">
       <img src="wadswick-padel-logo.png" alt="" width="64" height="78">
-      <span class="x" aria-hidden="true">&times;</span>
-      <span class="cg" aria-hidden="true">C.G. Electrical Services</span>
     </div>
     <h1>American pool</h1>
     <div class="field">
