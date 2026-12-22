@@ -227,6 +227,43 @@ h3 { font-size: 1.25rem; color: var(--muted); }
 }
 .lb.tt .who strong { font-size: 1.25rem; }
 .stack > .row, .board-col > .row { display: flex; flex-wrap: wrap; }
+/* tournaments: a list of names, each one opening in place */
+.tour-list { display: grid; gap: 10px; min-width: 0; }
+.tour-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.5rem;
+  line-height: 1.1;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.tour-row::after { content: "+"; flex: none; font-size: 1.75rem; line-height: 1; color: var(--accent); }
+.tour-row[aria-expanded="true"] { border-color: var(--accent); }
+.tour-row[aria-expanded="true"]::after { content: "\2212"; }
+.tour-detail { padding-bottom: 8px; }
+.leader {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(1.75rem, 8vw, 2.25rem);
+  line-height: 1;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.leader strong { color: var(--accent); }
 .setup {
   min-width: 0;
   display: grid;
@@ -584,12 +621,14 @@ input[type="text"], input[type="password"] {
 
   <section class="panel" id="panel-tournament" hidden>
     <p class="note" id="tLoading">Loading the tournament…</p>
-    <div class="stack" id="tView" hidden></div>
+    <div class="tour-list" id="tListAbove" hidden></div>
+    <div class="stack tour-detail" id="tDetail" hidden>
+    <div class="stack" id="tTop"></div>
     <form class="setup" id="tLock" novalidate hidden>
       <h3>Locked</h3>
-      <p class="note">Anyone can view this tournament. Enter the organiser passcode to enter scores or change the players.</p>
+      <p class="note">Enter this tournament's passcode to see the table and fixtures, enter scores or change the players.</p>
       <div class="field">
-        <label class="label" for="tCodeIn">Organiser passcode</label>
+        <label class="label" for="tCodeIn">Tournament passcode</label>
         <div class="add-row">
           <input type="text" id="tCodeIn" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="4 digits">
           <button class="btn primary" id="tUnlockBtn" type="submit">Unlock</button>
@@ -597,6 +636,7 @@ input[type="text"], input[type="password"] {
       </div>
       <p class="error" id="tLockError" role="alert" hidden></p>
     </form>
+    <div class="stack" id="tView"></div>
     <div class="setup" id="tManage" hidden>
       <h3>Organiser</h3>
       <div class="field">
@@ -613,16 +653,10 @@ input[type="text"], input[type="password"] {
         <button class="btn" id="tLockBtn" type="button">Lock on this phone</button>
       </div>
     </div>
-    <div class="stack" id="tMore" hidden>
-      <div id="tAllBlock" hidden>
-        <h3>All tournaments</h3>
-        <ul class="plain" id="tAll"></ul>
-      </div>
-      <div class="row">
-        <button class="btn" id="tPdfBtn" type="button">Export PDF</button>
-        <button class="btn" id="tNewBtn" type="button">New tournament</button>
-      </div>
+      <div class="row"><button class="btn" id="tPdfBtn" type="button">Export PDF</button></div>
     </div>
+    <div class="tour-list" id="tListBelow" hidden></div>
+    <div class="row" id="tNewRow" hidden><button class="btn primary" id="tNewBtn" type="button">Add new</button></div>
     <form class="setup" id="tForm" novalidate hidden>
       <h2>New tournament</h2>
       <p class="note">Everyone plays everyone. Add the players and the page works out who plays who.</p>
@@ -655,14 +689,14 @@ input[type="text"], input[type="password"] {
         </div>
       </div>
       <div class="field">
-        <label class="label" for="tCode">Organiser passcode</label>
+        <label class="label" for="tCode">Tournament passcode</label>
         <input type="text" id="tCode" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="4 digits">
-        <p class="note">Anyone can view the tournament. Only people with this passcode can enter scores or change the players.</p>
+        <p class="note">Without the passcode, people see only the tournament's name and who is winning. With it they see the table and fixtures and can enter scores or change the players.</p>
       </div>
       <p class="note" id="tSummary"></p>
       <p class="error" id="tError" role="alert" hidden></p>
       <button class="btn primary wide" id="tStart" type="submit">Start tournament</button>
-      <button class="btn wide" id="tCancel" type="button" hidden>Back to the current tournament</button>
+      <button class="btn wide" id="tCancel" type="button" hidden>Back to the tournaments</button>
     </form>
   </section>
 
@@ -935,7 +969,6 @@ input[type="text"], input[type="password"] {
   var K_TDRAFT = 'eightball-tdraft-v1';   // the new-tournament form as last filled in
   var K_TAB = 'eightball-tab-v1';         // which section was open
   var K_UNLOCK = 'eightball-unlock-v1';   // tournaments this phone has the passcode for
-  var K_SELT = 'eightball-tour-v1';       // which tournament was last viewed
   var SIDES = ['a', 'b'];
 
   var $ = function (id) { return document.getElementById(id); };
@@ -1335,15 +1368,21 @@ input[type="text"], input[type="password"] {
     });
     return out.sort(function (x, y) { return x.at < y.at ? 1 : x.at > y.at ? -1 : 0; });
   }
-  var selTour = null;
+  var selTour = null;          // the tournament opened in the list; none to begin with
   function currentTour() {
+    if (!selTour) return null;
     var all = allTours();
     for (var i = 0; i < all.length; i++) if (all[i].id === selTour) return all[i];
-    return all[0] || null;     // the newest, unless another was picked
+    return null;
   }
-  function selectTour(id) { selTour = id; storeSet(K_SELT, id); }
+  function selectTour(id) { selTour = id; }
+  function tourLabel(t) {
+    if (t.name) return t.name;
+    var when = new Date(t.at);
+    return 'Tournament' + (isNaN(when) ? '' : ', ' + when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }));
+  }
 
-  /* Organiser passcode. A 4-digit code is a courtesy lock that stops people changing a
+  /* Tournament passcode. A 4-digit code is a courtesy lock that stops people changing a
      tournament by accident or on a whim; it is not strong security. */
   var unlockMem = {};
   function codeHash(id, code) {
@@ -1433,28 +1472,54 @@ input[type="text"], input[type="password"] {
       plural(total, 'match', 'matches') + ', ' + each + ' each. Race to ' + raceTo + '.';
   }
 
+  var tListSig = null;
   function drawTournament() {
-    var t = currentTour();
-    var loading = !t && storeState === 'connecting';
+    var tours = allTours();
+    var t = currentTour();                     // the one opened in the list, if any
+    var loading = !tours.length && storeState === 'connecting';
     var form = $('tForm'), view = $('tView');
-    if (t && formPinned) showTForm = true;     // never pull the form away while it is being filled in
-    var formOn = !loading && (!t || showTForm);
-    var viewOn = !formOn && !!t;
+    if (tours.length && formPinned) showTForm = true;     // never pull the form away while it is being filled in
+    var formOn = !loading && (!tours.length || showTForm);
+    var listOn = !formOn && tours.length > 0;
+    var viewOn = listOn && !!t;
     var open = viewOn && t.status !== 'finished';
     var can = viewOn && unlocked(t);
     $('tLoading').hidden = !loading;
     form.hidden = !formOn;
-    $('tCancel').hidden = !t;
-    view.hidden = !viewOn;
-    $('tLock').hidden = !(open && !can);
+    $('tCancel').hidden = !tours.length;
+    $('tNewRow').hidden = !listOn;
+    $('tDetail').hidden = !viewOn;
+    $('tLock').hidden = !(viewOn && !can);
+    $('tPdfBtn').hidden = !can;
     $('tManage').hidden = !(open && can);
-    $('tMore').hidden = !viewOn;
+
+    // the list of names: rows down to the open one sit above its details, the rest below
+    var above = $('tListAbove'), below = $('tListBelow');
+    var lsig = JSON.stringify([listOn, t && t.id, tours.map(function (x) { return [x.id, tourLabel(x)]; })]);
+    if (lsig !== tListSig) {
+      tListSig = lsig;
+      above.textContent = '';
+      below.textContent = '';
+      var into = above;
+      tours.forEach(function (x) {
+        var row = el('button', 'tour-row', tourLabel(x));
+        row.type = 'button';
+        row.dataset.view = x.id;
+        row.setAttribute('aria-expanded', t && t.id === x.id ? 'true' : 'false');
+        into.appendChild(row);
+        if (t && t.id === x.id) into = below;
+      });
+    }
+    above.hidden = !listOn || !above.childNodes.length;
+    below.hidden = !listOn || !below.childNodes.length;
     if (!viewOn) { tSig = null; return; }
 
-    var res = tourResults(t), rounds = tourRounds(t, res), tours = allTours();
-    var sig = JSON.stringify([t, res, can, tours.map(function (x) { return [x.id, x.name, x.status]; })]);
+    var res = tourResults(t), rounds = tourRounds(t, res);
+    var sig = JSON.stringify([t, res, can]);
     if (sig === tSig) return;
     tSig = sig;
+    var top = $('tTop');
+    top.textContent = '';
     view.textContent = '';
 
     var total = 0, played = 0, next = null, nextRound = 0;
@@ -1468,11 +1533,20 @@ input[type="text"], input[type="password"] {
     var table = tourTable(t, rounds, res);
     var active = t.players.length - t.left.length;
 
-    var head = el('div');
-    head.appendChild(el('h2', '', t.name || 'Tournament'));
-    head.appendChild(el('p', 'note', plural(active, 'player', 'players') + '. Everyone plays everyone ' + TIMES[t.meetings] +
+    // who's winning, straight under the name
+    var lead = table[0], second = table[1];
+    var level = lead && second && lead.w === second.w && lead.rf - lead.ra === second.rf - second.ra && lead.rf === second.rf;
+    var leader = el('p', 'leader');
+    if (!lead || !played) leader.textContent = open ? 'No matches played yet' : 'Finished with no matches played';
+    else if (level) leader.textContent = open ? 'Level at the top' : 'Finished level at the top';
+    else {
+      leader.appendChild(el('strong', '', lead.name));
+      leader.appendChild(document.createTextNode(!open ? ' won' : next ? ' is winning' : ' wins'));
+    }
+    top.appendChild(leader);
+    if (!can) return;       // without the passcode: the name, who's winning and the passcode box, nothing more
+    top.appendChild(el('p', 'note', plural(active, 'player', 'players') + '. Everyone plays everyone ' + TIMES[t.meetings] +
       '. Race to ' + t.raceTo + '. ' + played + ' of ' + plural(total, 'match', 'matches') + ' played.'));
-    view.appendChild(head);
 
     if (open && next) {
       var box = el('div', 'upnext');
@@ -1484,13 +1558,9 @@ input[type="text"], input[type="password"] {
         go.dataset.play = next.key;
         box.appendChild(go);
       } else {
-        box.appendChild(el('p', 'note', 'Locked. Enter the organiser passcode below to play it.'));
+        box.appendChild(el('p', 'note', 'Locked. Enter the tournament passcode below to play it.'));
       }
       view.appendChild(box);
-    } else if (played && table.length) {
-      view.appendChild(el('p', 'notice', (open ? 'All matches played. ' : 'Finished. ') + table[0].name + ' wins the tournament.'));
-    } else if (!open) {
-      view.appendChild(el('p', 'note', 'Finished before any matches were played.'));
     }
 
     var wrap = el('div', 'table-wrap');
@@ -1524,7 +1594,7 @@ input[type="text"], input[type="password"] {
     var tableBlock = el('div');
     tableBlock.appendChild(wrap);
     tableBlock.appendChild(el('p', 'note', 'P played, W won, L lost. +/\u2212 is racks won minus racks lost. Most wins is top, then the best rack difference.'));
-    view.appendChild(tableBlock);
+    top.appendChild(tableBlock);
 
     rounds.forEach(function (rd) {
       var block = el('div');
@@ -1569,28 +1639,20 @@ input[type="text"], input[type="password"] {
     endBtn.textContent = next ? 'End tournament' : 'Finish tournament';
     if (next) delete endBtn.dataset.sure; else endBtn.dataset.sure = '1';
     $('tLockBtn').hidden = !t.code;
-
-    // every tournament, so a long-running one stays easy to find
-    var all = $('tAll');
-    all.textContent = '';
-    tours.forEach(function (x) {
-      var li = el('li'), d = el('div');
-      d.appendChild(el('strong', '', x.name || 'Tournament'));
-      var when = new Date(x.at), bits = [x.status === 'finished' ? 'Finished' : 'In progress'];
-      if (!isNaN(when)) bits.push('started ' + when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }));
-      d.appendChild(el('small', '', bits.join(' \u00b7 ')));
-      li.appendChild(d);
-      if (x.id !== t.id) {
-        var vb = el('button', 'btn', 'View');
-        vb.type = 'button';
-        vb.dataset.view = x.id;
-        li.appendChild(vb);
-      } else {
-        li.appendChild(el('small', '', 'Showing'));
-      }
-      all.appendChild(li);
-    });
-    $('tAllBlock').hidden = tours.length < 2;
+  }
+  function onTourRow(e) {
+    var b = e.target.closest ? e.target.closest('button[data-view]') : null;
+    if (!b) return;
+    var id = b.dataset.view, opening = selTour !== id;
+    selTour = opening ? id : null;      // tapping the open one closes it
+    $('tCodeIn').value = '';
+    $('tLockError').hidden = true;
+    manageError('');
+    render();
+    if (opening) {
+      var row = document.querySelector('.tour-row[aria-expanded="true"]');
+      try { if (row) row.scrollIntoView({ block: 'start' }); } catch (err) {}
+    }
   }
 
   function startFixture(t, key) {
@@ -1821,7 +1883,7 @@ input[type="text"], input[type="password"] {
   }
   function exportTournament() {
     var t = currentTour();
-    if (!t) return;
+    if (!t || !unlocked(t)) return;
     var res = tourResults(t), rounds = tourRounds(t, res), table = tourTable(t, rounds, res);
     var total = 0, played = 0;
     rounds.forEach(function (rd) { rd.games.forEach(function (g) { total++; if (res[g.key]) played++; }); });
@@ -1930,7 +1992,7 @@ input[type="text"], input[type="password"] {
     if (cleanName($('tPlayer').value) && !addPlayer()) return;   // a name still in the box counts
     if (draft.players.length < 2) { tError('Add at least 2 players.'); $('tPlayer').focus(); return; }
     var code = $('tCode').value.trim();
-    if (!/^\d{4}$/.test(code)) { tError('Set a 4-digit organiser passcode.'); $('tCode').focus(); return; }
+    if (!/^\d{4}$/.test(code)) { tError('Set a 4-digit tournament passcode.'); $('tCode').focus(); return; }
     tError('');
     var tid = 't' + newId();
     var rec = cleanTour(tid, {
@@ -2072,7 +2134,7 @@ input[type="text"], input[type="password"] {
       id: newId(), a: match.names.a, b: match.names.b, ra: ra, rb: rb,
       raceTo: match.raceTo, at: new Date().toISOString()
     };
-    if (match.t) { rec.t = match.t; rec.f = match.f; }
+    if (match.t) { rec.t = match.t; rec.f = match.f; selectTour(match.t); }
     match = null;
     saveMatch();
     closeSheet();
@@ -2227,7 +2289,7 @@ input[type="text"], input[type="password"] {
     });
 
     $('tForm').addEventListener('submit', startTournament);
-    $('tForm').addEventListener('focusin', function () { if (!currentTour()) formPinned = true; });
+    $('tForm').addEventListener('focusin', function () { if (!allTours().length) formPinned = true; });
     $('tAdd').addEventListener('click', function () { addPlayer(); $('tPlayer').focus(); });
     $('tPlayer').addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { e.preventDefault(); addPlayer(); }
@@ -2280,15 +2342,8 @@ input[type="text"], input[type="password"] {
       render();
       try { window.scrollTo(0, 0); } catch (e) {}
     });
-    $('tAll').addEventListener('click', function (e) {
-      var b = e.target.closest ? e.target.closest('button[data-view]') : null;
-      if (!b) return;
-      selectTour(b.dataset.view);
-      $('tCodeIn').value = '';
-      $('tLockError').hidden = true;
-      render();
-      try { window.scrollTo(0, 0); } catch (err) {}
-    });
+    $('tListAbove').addEventListener('click', onTourRow);
+    $('tListBelow').addEventListener('click', onTourRow);
 
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !$('sheet').hidden) closeSheet();
@@ -2317,8 +2372,6 @@ input[type="text"], input[type="password"] {
       draft.raceTo = toInt(d.raceTo, MAX_RACE) || 5;
     }
     $('tName').value = draft.name;
-    var savedTour = storeGet(K_SELT);
-    if (typeof savedTour === 'string') selTour = savedTour;
     wire();
     renderRace();
     drawDraft();
