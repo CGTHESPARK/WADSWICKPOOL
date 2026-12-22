@@ -1,0 +1,1802 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<style>:root{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}img{max-width:100%}</style>
+<title>8-ball leaderboard</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="A leaderboard and scoreboard for 8-ball American pool. Enter two player names, choose how many racks to race to, tap a score to add a rack, and save the result. Players are ranked by rack win percentage once they have played 8 racks. A round-robin tournament mode lists who plays who and keeps a table. Large ivory numerals on blue table cloth. Also called a pool league table or rack tracker.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Barlow:wght@400;500;600&display=swap">
+<style>
+/* Layout: a scrolling home page (new match form beside the leaderboard, stacked on a phone)
+   and a one-screen match view: two player halves either side of a centre rail.
+   One committed look: a lit blue-cloth table. */
+:root {
+  color-scheme: dark;
+  --cloth: #1b587f;
+  --cloth-deep: #0f3654;
+  --rail: #0a2437;
+  --ivory: #f4eedc;
+  --chalk: #a8c8dc;
+  --ball-yellow: #f5bd1f;
+  --ball-red: #e2513a;
+  --ball-black: #14161a;
+  --line: rgba(244, 238, 220, .22);
+  --panel: rgba(10, 36, 55, .34);
+  --font-display: 'Big Shoulders Display', 'Arial Narrow', Impact, sans-serif;
+  --font-ui: 'Barlow', 'Helvetica Neue', Arial, sans-serif;
+}
+[hidden] { display: none !important; }
+html { box-sizing: border-box; background: var(--cloth-deep); }
+*, *::before, *::after { box-sizing: inherit; }
+body {
+  margin: 0;
+  background: var(--cloth-deep) radial-gradient(120% 44rem at 50% 0, var(--cloth) 0%, var(--cloth-deep) 100%) no-repeat;
+  color: var(--ivory);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  line-height: 1.45;
+  padding-block: 20px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+button {
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: pointer;
+}
+button:disabled { cursor: default; }
+:focus-visible { outline: 3px solid var(--ball-yellow); outline-offset: 2px; }
+h1, h2, h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+h1 { font-size: clamp(2rem, 8vw, 3rem); }
+h2 { font-size: 1.75rem; }
+h3 { font-size: 1.25rem; color: var(--chalk); }
+.note { margin: 0; max-width: 60ch; color: var(--chalk); font-size: .9375rem; }
+
+.btn {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(10, 36, 55, .5);
+  font-size: .8125rem;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.btn:not(:disabled):active { background: rgba(244, 238, 220, .14); }
+.btn:disabled { opacity: .38; }
+.btn.primary { background: var(--ball-yellow); border-color: var(--ball-yellow); color: #1c1500; }
+.btn.danger { border-color: var(--ball-red); }
+.btn.wide { width: 100%; min-height: 52px; font-size: .9375rem; }
+
+.ball {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ball-black);
+  box-shadow: inset -3px -4px 6px rgba(0, 0, 0, .35), inset 3px 3px 5px rgba(255, 255, 255, .12), 0 1px 3px rgba(0, 0, 0, .5);
+}
+.ball b {
+  width: 53%;
+  height: 53%;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ivory);
+  color: var(--ball-black);
+  font-family: var(--font-ui);
+  font-size: .6875rem;
+  font-weight: 600;
+  line-height: 1;
+}
+.ball.big { width: 56px; height: 56px; }
+.ball.big b { font-size: 1rem; }
+
+/* ---------- home ---------- */
+.home { max-width: 40rem; margin: 0 auto; display: grid; gap: 20px; }
+.masthead { display: flex; align-items: center; gap: 16px; }
+.masthead > div { min-width: 0; display: grid; gap: 6px; }
+.tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--rail);
+}
+.tab {
+  min-width: 0;
+  min-height: 48px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+}
+.tab + .tab { border-left: 1px solid var(--line); }
+.tab.on { background: var(--ivory); color: var(--rail); }
+.panel { min-width: 0; display: grid; gap: 16px; }
+.stack { display: grid; gap: 20px; min-width: 0; }
+.stack > div { display: grid; gap: 8px; min-width: 0; }
+.add-row { display: flex; gap: 8px; }
+.add-row input { flex: 1; }
+.add-row .btn { min-height: 48px; }
+.stack > .upnext { gap: 12px; padding: 16px; border-radius: 16px; background: var(--rail); }
+.upnext .label {
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--chalk);
+}
+.upnext strong {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(1.75rem, 8vw, 2.5rem);
+  line-height: 1;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.lb.tt .who strong { font-size: 1.25rem; }
+.stack > .row { display: flex; }
+.setup {
+  min-width: 0;
+  display: grid;
+  gap: 18px;
+  padding: 18px 16px;
+  border-radius: 16px;
+  background: var(--rail);
+}
+.field { display: grid; gap: 8px; min-width: 0; }
+.field > .label {
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--chalk);
+}
+input[type="text"], input[type="password"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--cloth-deep);
+  color: var(--ivory);
+  font: inherit;
+  font-size: 1.0625rem;
+}
+.stepper { display: flex; align-items: center; gap: 12px; }
+.stepper .btn { min-width: 56px; min-height: 48px; font-size: 1.25rem; }
+.stepper output {
+  min-width: 2ch;
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 2.5rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.error { margin: 0; color: var(--ball-yellow); font-weight: 500; }
+
+.board-col { min-width: 0; display: grid; gap: 16px; }
+.board-col > div { display: grid; gap: 10px; min-width: 0; }
+.notice { margin: 0; color: var(--ball-yellow); font-weight: 600; }
+.table-wrap { overflow-x: auto; }
+.lb { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.lb th {
+  padding: 0 8px 8px;
+  text-align: left;
+  font-size: .6875rem;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--chalk);
+}
+.lb td { padding: 12px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
+.lb th:first-child, .lb td:first-child { padding-left: 0; }
+.lb th:last-child, .lb td:last-child { padding-right: 0; }
+.lb th.num, .lb td.num { text-align: right; white-space: nowrap; }
+.lb .rank { width: 2.25rem; font-family: var(--font-display); font-weight: 800; font-size: 1.5rem; line-height: 1; }
+.lb .who strong {
+  display: block;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.375rem;
+  line-height: 1.1;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.lb .who small { color: var(--chalk); font-size: .8125rem; }
+.lb .pct { font-family: var(--font-display); font-weight: 800; font-size: 1.5rem; line-height: 1; }
+.lb tr.top .rank, .lb tr.top .pct { color: var(--ball-yellow); }
+.plain { list-style: none; margin: 0; padding: 0; }
+.plain li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.plain li > div { min-width: 0; overflow-wrap: anywhere; }
+.plain small { display: block; color: var(--chalk); font-size: .8125rem; }
+.plain .btn { white-space: normal; }
+
+/* ---------- match ---------- */
+.match {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: var(--cloth-deep) radial-gradient(120% 90% at 50% 42%, var(--cloth) 0%, var(--cloth-deep) 100%);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.board {
+  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px;
+}
+.side {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  gap: 8px;
+}
+.side-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
+.name {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(1.375rem, 5.5vmin, 2.25rem);
+  line-height: 1;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.break {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.break.off { visibility: hidden; }
+.cue {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff 0 18%, var(--ivory) 55%, #cfc7ad 100%);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .45);
+}
+.score {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  container-type: size;
+  overflow: hidden;
+}
+.score:not(:disabled):active { background: rgba(244, 238, 220, .1); }
+.score .num {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 38vmin;
+  font-size: min(115cqh, 62cqw);
+  line-height: .87;
+  font-variant-numeric: tabular-nums;
+}
+.score .hint {
+  position: absolute;
+  top: 9px;
+  right: 12px;
+  font-size: .6875rem;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--chalk);
+}
+.score:disabled .hint { display: none; }
+.score.bump .num { animation: bump .28s ease-out; }
+@keyframes bump { 0% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.side.won .num { color: var(--ball-yellow); }
+.side.lost .num, .side.lost .name { opacity: .5; }
+
+/* bead wire: racks won slide left, racks still to win wait on the right */
+.beads { position: relative; display: flex; align-items: center; gap: 4px; height: 16px; }
+.beads::before { content: ""; position: absolute; inset: 50% 0 auto; height: 1px; background: var(--line); }
+.bead {
+  position: relative;
+  flex: 0 1 14px;
+  min-width: 0;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1.5px solid var(--chalk);
+  background: var(--cloth-deep);
+}
+.bead.on { background: var(--ivory); border-color: var(--ivory); }
+.bead.next { margin-left: auto; }
+.side.won .bead.on { background: var(--ball-yellow); border-color: var(--ball-yellow); }
+.side-foot { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.chip {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.25rem;
+  line-height: 1;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ball-yellow);
+}
+.spacer { flex: none; width: 52px; }
+
+.rail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--rail);
+}
+.race { display: flex; align-items: center; gap: 9px; padding: 2px 6px 2px 2px; }
+.race-text { display: flex; align-items: baseline; gap: 6px; }
+.race-text small {
+  font-size: .6875rem;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--chalk);
+}
+.race-text strong { font-family: var(--font-display); font-weight: 800; font-size: 1.625rem; line-height: 1; }
+.rail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@media (orientation: landscape) {
+  .board {
+    grid-template-rows: none;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 12px;
+  }
+  .rail {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: center;
+    align-items: stretch;
+    width: clamp(112px, 16vw, 144px);
+    overflow-y: auto;
+  }
+  .race { flex-direction: column; gap: 5px; padding: 2px; }
+  .rail-actions { flex-direction: column; flex-wrap: nowrap; }
+  .rail .btn { white-space: normal; padding: 4px 8px; }
+}
+
+/* ---------- match menu ---------- */
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  overflow-y: auto;
+  background: var(--rail);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.sheet-inner { max-width: 34rem; margin: 0 auto; display: grid; gap: 22px; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 6px; }
+.seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label {
+  min-height: 46px;
+  display: grid;
+  place-items: center;
+  padding: 4px 6px;
+  text-align: center;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.seg label + input + label { border-left: 1px solid var(--line); }
+.seg input:checked + label { background: var(--ivory); color: var(--rail); font-weight: 600; }
+.seg input:focus-visible + label { outline: 3px solid var(--ball-yellow); outline-offset: -3px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; }
+.row .btn { min-height: 46px; white-space: normal; }
+
+/* ---------- password screen (website copy only) ---------- */
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow-y: auto;
+  display: grid;
+  place-items: center;
+  background: var(--cloth-deep) radial-gradient(120% 90% at 50% 30%, var(--cloth) 0%, var(--cloth-deep) 100%);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 24px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.gate-box { width: 100%; max-width: 22rem; display: grid; gap: 18px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .score.bump .num { animation: none; }
+}
+</style>
+</head>
+<body>
+
+<main class="home" id="home">
+  <header class="masthead">
+    <span class="ball big" aria-hidden="true"><b>8</b></span>
+    <div>
+      <h1>8-ball leaderboard</h1>
+      <p class="note">Race to a set number of racks. Play 8 racks to earn a ranking.</p>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Sections">
+    <button class="tab" id="tabBtn-play" type="button">Match</button>
+    <button class="tab" id="tabBtn-tournament" type="button">Tournament</button>
+    <button class="tab" id="tabBtn-leaderboard" type="button">Leaderboard</button>
+  </nav>
+  <p class="notice" id="notice" role="status" hidden></p>
+
+  <section class="panel" id="panel-play">
+    <form class="setup" id="setupForm" novalidate>
+      <h2>New match</h2>
+      <div class="field">
+        <label class="label" for="p1">Player 1</label>
+        <input type="text" id="p1" maxlength="16" list="knownNames" autocomplete="off" autocapitalize="words" placeholder="Name">
+      </div>
+      <div class="field">
+        <label class="label" for="p2">Player 2</label>
+        <input type="text" id="p2" maxlength="16" list="knownNames" autocomplete="off" autocapitalize="words" placeholder="Name">
+      </div>
+      <div class="field">
+        <span class="label">Race to</span>
+        <div class="stepper">
+          <button class="btn" id="raceDown" type="button" aria-label="Shorter race">&minus;</button>
+          <output id="raceOut">5</output>
+          <button class="btn" id="raceUp" type="button" aria-label="Longer race">+</button>
+        </div>
+        <p class="note" id="raceNote">First to 5 racks wins the match.</p>
+      </div>
+      <p class="error" id="formError" role="alert" hidden></p>
+      <button class="btn primary wide" id="startBtn" type="submit">Start match</button>
+      <datalist id="knownNames"></datalist>
+    </form>
+  </section>
+
+  <section class="panel" id="panel-tournament" hidden>
+    <p class="note" id="tLoading">Loading the tournament…</p>
+    <div class="stack" id="tView" hidden></div>
+    <form class="setup" id="tForm" novalidate hidden>
+      <h2>New tournament</h2>
+      <p class="note">Everyone plays everyone. Add the players and the page works out who plays who.</p>
+      <div class="field">
+        <label class="label" for="tName">Tournament name</label>
+        <input type="text" id="tName" maxlength="30" autocomplete="off" placeholder="Optional">
+      </div>
+      <div class="field">
+        <label class="label" for="tPlayer">Players</label>
+        <div class="add-row">
+          <input type="text" id="tPlayer" maxlength="16" list="knownNames" autocomplete="off" autocapitalize="words" placeholder="Name" enterkeyhint="done">
+          <button class="btn" id="tAdd" type="button">Add</button>
+        </div>
+        <ul class="plain" id="tPlayers"></ul>
+      </div>
+      <div class="field">
+        <span class="label">Times each pair plays</span>
+        <div class="stepper">
+          <button class="btn" id="tTimesDown" type="button" aria-label="Fewer times">&minus;</button>
+          <output id="tTimesOut">1</output>
+          <button class="btn" id="tTimesUp" type="button" aria-label="More times">+</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="label">Race to</span>
+        <div class="stepper">
+          <button class="btn" id="tRaceDown" type="button" aria-label="Shorter race">&minus;</button>
+          <output id="tRaceOut">5</output>
+          <button class="btn" id="tRaceUp" type="button" aria-label="Longer race">+</button>
+        </div>
+      </div>
+      <p class="note" id="tSummary"></p>
+      <p class="error" id="tError" role="alert" hidden></p>
+      <button class="btn primary wide" id="tStart" type="submit">Start tournament</button>
+      <button class="btn wide" id="tCancel" type="button" hidden>Back to the current tournament</button>
+    </form>
+  </section>
+
+  <section class="panel board-col" id="panel-leaderboard" aria-labelledby="lbTitle" hidden>
+      <h2 id="lbTitle">Leaderboard</h2>
+      <p class="note" id="syncNote">Loading the leaderboard…</p>
+      <div class="table-wrap" id="lbWrap" hidden>
+        <table class="lb">
+          <thead>
+            <tr><th scope="col">#</th><th scope="col">Player</th><th scope="col" class="num">Racks</th><th scope="col" class="num">Win %</th></tr>
+          </thead>
+          <tbody id="lbBody"></tbody>
+        </table>
+      </div>
+      <p class="note" id="lbEmpty" hidden></p>
+      <div id="waitBlock" hidden>
+        <h3>Not ranked yet</h3>
+        <ul class="plain" id="waitList"></ul>
+      </div>
+      <div id="recentBlock" hidden>
+        <h3>Recent matches</h3>
+        <ul class="plain" id="recentList"></ul>
+      </div>
+  </section>
+</main>
+
+<div class="match" id="match" hidden>
+  <div class="board" id="board">
+    <section class="side" id="sideA">
+      <div class="side-head">
+        <span class="name" id="nameA"></span>
+        <span class="break" id="breakA"><i class="cue"></i>Break</span>
+      </div>
+      <button class="score" id="scoreA" type="button">
+        <span class="num" id="numA">0</span>
+        <span class="hint" aria-hidden="true">+1 rack</span>
+      </button>
+      <div class="beads" id="beadsA" aria-hidden="true"></div>
+      <div class="side-foot">
+        <button class="btn" id="minusA" type="button" aria-label="Take a rack off">&minus;1</button>
+        <span class="chip" id="chipA" aria-live="polite"></span>
+        <span class="spacer"></span>
+      </div>
+    </section>
+
+    <div class="rail">
+      <div class="race">
+        <span class="ball" aria-hidden="true"><b>8</b></span>
+        <span class="race-text"><small>Race to</small><strong id="raceNum">5</strong></span>
+      </div>
+      <div class="rail-actions">
+        <button class="btn primary" id="saveBtn" type="button" hidden>Save result</button>
+        <button class="btn" id="undoBtn" type="button">Undo</button>
+        <button class="btn" id="menuBtn" type="button">Menu</button>
+      </div>
+    </div>
+
+    <section class="side" id="sideB">
+      <div class="side-head">
+        <span class="name" id="nameB"></span>
+        <span class="break" id="breakB"><i class="cue"></i>Break</span>
+      </div>
+      <button class="score" id="scoreB" type="button">
+        <span class="num" id="numB">0</span>
+        <span class="hint" aria-hidden="true">+1 rack</span>
+      </button>
+      <div class="beads" id="beadsB" aria-hidden="true"></div>
+      <div class="side-foot">
+        <button class="btn" id="minusB" type="button" aria-label="Take a rack off">&minus;1</button>
+        <span class="chip" id="chipB" aria-live="polite"></span>
+        <span class="spacer"></span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <h2 id="sheetTitle">Match menu</h2>
+      <button class="btn primary" id="doneBtn" type="button">Back to match</button>
+    </div>
+    <div class="field">
+      <span class="label">Break</span>
+      <div class="seg" role="radiogroup" aria-label="Break rule">
+        <input type="radio" name="breakRule" id="brAlt" value="alternate"><label for="brAlt">Alternate break</label>
+        <input type="radio" name="breakRule" id="brWin" value="winner"><label for="brWin">Winner breaks</label>
+      </div>
+    </div>
+    <div class="field">
+      <span class="label">First break</span>
+      <div class="seg" role="radiogroup" aria-label="First break">
+        <input type="radio" name="firstBreak" id="fbA" value="a"><label for="fbA" id="fbALabel"></label>
+        <input type="radio" name="firstBreak" id="fbB" value="b"><label for="fbB" id="fbBLabel"></label>
+      </div>
+    </div>
+    <div class="field">
+      <span class="label">Finish early</span>
+      <p class="note">Stopping before anyone wins the race? Save the racks played so far to the leaderboard, or scrap the match so nothing is saved.</p>
+      <div class="row">
+        <button class="btn" id="saveEarlyBtn" type="button">Save racks so far</button>
+        <button class="btn danger" id="scrapBtn" type="button">Scrap match</button>
+      </div>
+    </div>
+    <p class="note" id="wakeNote"></p>
+  </div>
+</div>
+
+<div class="gate" id="gate" hidden>
+  <form class="gate-box" id="gateForm" novalidate>
+    <span class="ball big" aria-hidden="true"><b>8</b></span>
+    <h1>Wadswick Pool</h1>
+    <div class="field">
+      <label class="label" for="gatePw">Password</label>
+      <input type="password" id="gatePw" autocomplete="current-password" autocapitalize="none">
+    </div>
+    <p class="error" id="gateError" role="alert" hidden></p>
+    <button class="btn primary wide" id="gateBtn" type="submit">Enter</button>
+  </form>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var MIN_RACKS = 8;          // racks a player must have played to be ranked
+  var MAX_RACE = 15;
+  var K_MATCH = 'eightball-match-v1';     // match in progress on this phone
+  var K_PENDING = 'eightball-pending-v1'; // results not yet in the shared store
+  var K_LAST = 'eightball-last-v1';       // last names and race length used
+  var K_PENDING_T = 'eightball-pending-t-v1'; // tournaments not yet in the shared store
+  var K_TDRAFT = 'eightball-tdraft-v1';   // the new-tournament form as last filled in
+  var K_TAB = 'eightball-tab-v1';         // which section was open
+  var SIDES = ['a', 'b'];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var other = function (s) { return s === 'a' ? 'b' : 'a'; };
+  var up = function (s) { return s.toUpperCase(); };
+  var DASH = '\u2013';
+
+  function storeGet(key) {
+    try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  }
+  function storeSet(key, value) {
+    try {
+      if (value == null) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) { /* storage unavailable: carry on without it */ }
+  }
+
+  function cleanName(v) {
+    return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 16) : '';
+  }
+  function nameKey(v) { return cleanName(v).toLowerCase(); }
+  function toInt(v, max) {
+    return Number.isInteger(v) && v >= 0 && v <= max ? v : null;
+  }
+  function cleanRec(id, d) {
+    if (!d || typeof d !== 'object' || typeof id !== 'string') return null;
+    var a = cleanName(d.a), b = cleanName(d.b), ra = toInt(d.ra, 99), rb = toInt(d.rb, 99);
+    if (!a || !b || ra == null || rb == null || ra + rb === 0) return null;
+    var out = {
+      id: id, a: a, b: b, ra: ra, rb: rb,
+      raceTo: toInt(d.raceTo, 99) || Math.max(ra, rb),
+      at: typeof d.at === 'string' ? d.at.slice(0, 30) : ''
+    };
+    if (typeof d.t === 'string' && typeof d.f === 'string' && d.t && d.f) {
+      out.t = d.t.slice(0, 40);   // tournament this match belongs to
+      out.f = d.f.slice(0, 20);   // which fixture in it
+    }
+    return out;
+  }
+
+  /* =====================================================================
+     Leaderboard: derived from the saved results
+     ===================================================================== */
+  function standings(list) {
+    var map = {};
+    list.forEach(function (m) {
+      [[m.a, m.ra, m.rb], [m.b, m.rb, m.ra]].forEach(function (row) {
+        var k = nameKey(row[0]);
+        var p = map[k] || (map[k] = { name: row[0], rw: 0, rl: 0, mp: 0, mw: 0, last: '' });
+        p.rw += row[1]; p.rl += row[2]; p.mp += 1;
+        if (row[1] > row[2]) p.mw += 1;
+        if (m.at >= p.last) { p.last = m.at; p.name = row[0]; }
+      });
+    });
+    var all = Object.keys(map).map(function (k) {
+      var p = map[k];
+      p.played = p.rw + p.rl;
+      p.pct = p.played ? p.rw / p.played : 0;
+      return p;
+    });
+    var byName = function (x, y) { return x.name.localeCompare(y.name); };
+    return {
+      ranked: all.filter(function (p) { return p.played >= MIN_RACKS; })
+        .sort(function (x, y) { return y.pct - x.pct || y.rw - x.rw || byName(x, y); }),
+      waiting: all.filter(function (p) { return p.played < MIN_RACKS; })
+        .sort(function (x, y) { return y.played - x.played || byName(x, y); }),
+      names: all.map(function (p) { return p.name; }).sort()
+    };
+  }
+
+  /* ---------- where results live ---------- */
+  var db = null;
+  var storeState = 'connecting';   // connecting | live | offline | none | dead
+  var shared = null;               // results from the shared store, once it answers
+  var pending = [];                // results saved on this phone, waiting to go up
+  var writeRefused = false;
+  var flushing = false;
+  var retries = 0;
+  var loadTimer = null;
+
+  var sharedT = null;              // tournaments from the shared store
+  var pendingT = [];               // tournaments saved on this phone, waiting to go up
+
+  (function () {
+    var raw = storeGet(K_PENDING);
+    if (Array.isArray(raw)) raw.forEach(function (r) {
+      var c = r && cleanRec(r.id, r);
+      if (c) pending.push(c);
+    });
+    raw = storeGet(K_PENDING_T);
+    if (Array.isArray(raw)) raw.forEach(function (r) {
+      var c = r && cleanTour(r.id, r);
+      if (c) pendingT.push(c);
+    });
+  })();
+
+  function allResults() {
+    var seen = {}, out = [];
+    (shared || []).concat(pending).forEach(function (r) {
+      if (seen[r.id]) return;
+      seen[r.id] = true;
+      out.push(r);
+    });
+    return out.sort(function (x, y) { return x.at < y.at ? 1 : x.at > y.at ? -1 : 0; });
+  }
+  function isPending(id) {
+    return pending.some(function (r) { return r.id === id; });
+  }
+  function newId() {
+    return 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  function flush() {
+    if (!db || storeState !== 'live' || flushing || writeRefused) return;
+    var isT = pendingT.length > 0;   // tournaments go up before the matches that belong to them
+    var rec = isT ? pendingT[0] : pending[0];
+    if (!rec) return;
+    flushing = true;
+    var body = isT
+      ? { name: rec.name, players: rec.players, meetings: rec.meetings, raceTo: rec.raceTo, at: rec.at, status: rec.status }
+      : { a: rec.a, b: rec.b, ra: rec.ra, rb: rec.rb, raceTo: rec.raceTo, at: rec.at };
+    if (!isT && rec.t) { body.t = rec.t; body.f = rec.f; }
+    db.doc((isT ? 'tournaments/' : 'matches/') + rec.id).set(body).then(function () {
+      if (isT) {
+        pendingT = pendingT.filter(function (r) { return r.id !== rec.id; });
+        storeSet(K_PENDING_T, pendingT);
+        if (sharedT && !sharedT.some(function (r) { return r.id === rec.id; })) sharedT = sharedT.concat([rec]);
+      } else {
+        pending = pending.filter(function (r) { return r.id !== rec.id; });
+        storeSet(K_PENDING, pending);
+        if (shared && !shared.some(function (r) { return r.id === rec.id; })) shared = shared.concat([rec]);
+      }
+      flushing = false;
+      retries = 0;
+      render();
+      flush();
+    }, function (err) {
+      flushing = false;
+      if (err && err.code === 'unavailable' && retries < 3) {
+        retries += 1;
+        setTimeout(flush, 4000 + Math.random() * 3000);
+      } else {
+        writeRefused = true;   // kept on this phone instead
+      }
+      render();
+    });
+  }
+
+  function addResult(rec) {
+    pending.push(rec);
+    storeSet(K_PENDING, pending);
+    render();
+    flush();
+  }
+  function removeResult(id) {
+    if (isPending(id)) {
+      pending = pending.filter(function (r) { return r.id !== id; });
+      storeSet(K_PENDING, pending);
+      render();
+      return;
+    }
+    if (!db) return;
+    db.doc('matches/' + id).delete().then(function () {
+      if (shared) shared = shared.filter(function (r) { return r.id !== id; });
+      render();
+    }, function () {
+      say('That result could not be removed. Your access to this page may not allow it.');
+    });
+  }
+
+  function initStore() {
+    var settle = function (state) {
+      clearTimeout(loadTimer);
+      storeState = state;
+      render();
+    };
+    if (!window.claude || !window.claude.use) { settle('none'); return; }
+    loadTimer = setTimeout(function () {
+      if (storeState === 'connecting') { storeState = 'offline'; render(); }
+    }, 10000);
+    var asked;
+    try { asked = window.claude.use('db'); } catch (e) { settle('none'); return; }
+    Promise.resolve(asked).then(function (ns) {
+      if (!ns) { settle('none'); return; }
+      db = ns;
+      db.collection('matches').onSnapshot(function (snap) {
+        var list = [];
+        snap.docs.forEach(function (d) {
+          var r = cleanRec(d.id, d.data());
+          if (r) list.push(r);
+        });
+        shared = list;
+        if (!snap.metadata.fromCache) {
+          clearTimeout(loadTimer);
+          storeState = 'live';
+        }
+        render();
+        flush();
+      }, function () { settle('dead'); });
+      db.collection('tournaments').onSnapshot(function (snap) {
+        var list = [];
+        snap.docs.forEach(function (d) {
+          var r = cleanTour(d.id, d.data());
+          if (r) list.push(r);
+        });
+        sharedT = list;
+        render();
+      }, function () { /* the results listener reports the store's state */ });
+    }, function () { settle('none'); });
+  }
+
+  /* ---------- drawing the leaderboard ---------- */
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+  function syncText() {
+    var n = pending.length + pendingT.length;
+    if (storeState === 'connecting') return 'Loading the leaderboard\u2026';
+    if (storeState === 'live') {
+      if (n && writeRefused) return 'Your latest changes are kept on this phone only. Your access to this page does not let you add to the shared leaderboard.';
+      if (n) return 'Saving\u2026';
+      return 'Everyone who can open this page sees the same leaderboard.';
+    }
+    if (storeState === 'offline') return 'The shared leaderboard is not answering yet. New results are kept on this phone until it does.';
+    if (storeState === 'dead') return 'The shared leaderboard stopped answering. New results are kept on this phone.';
+    return 'Results are kept on this phone only.';
+  }
+
+  var noticeTimer = null;
+  function say(text) {
+    var n = $('notice');
+    n.textContent = text;
+    n.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(function () { n.hidden = true; }, 7000);
+  }
+
+  function render() { drawBoard(); drawTournament(); }
+
+  var lastSig = null;
+  function drawBoard() {
+    $('syncNote').textContent = syncText();
+    var list = allResults();
+    var sig = JSON.stringify(list) + '|' + storeState + '|' + pending.length;
+    if (sig === lastSig) return;
+    lastSig = sig;
+
+    var st = standings(list);
+
+    var body = $('lbBody');
+    body.textContent = '';
+    st.ranked.forEach(function (p, i) {
+      var tr = el('tr', i === 0 ? 'top' : '');
+      tr.appendChild(el('td', 'rank', i + 1));
+      var who = el('td', 'who');
+      who.appendChild(el('strong', '', p.name));
+      who.appendChild(el('small', '', plural(p.mp, 'match', 'matches') + ', ' + p.mw + ' won'));
+      tr.appendChild(who);
+      tr.appendChild(el('td', 'num', p.rw + DASH + p.rl));
+      tr.appendChild(el('td', 'num pct', Math.round(p.pct * 100) + '%'));
+      body.appendChild(tr);
+    });
+    $('lbWrap').hidden = !st.ranked.length;
+
+    var empty = $('lbEmpty');
+    if (!list.length) {
+      empty.hidden = storeState === 'connecting';
+      empty.textContent = 'No results yet. Finish a match and both players appear here, ranked by the share of racks they win.';
+    } else if (!st.ranked.length) {
+      empty.hidden = false;
+      empty.textContent = 'Nobody has played ' + MIN_RACKS + ' racks yet.';
+    } else {
+      empty.hidden = true;
+    }
+
+    var wait = $('waitList');
+    wait.textContent = '';
+    st.waiting.forEach(function (p) {
+      var li = el('li');
+      var d = el('div');
+      d.appendChild(el('strong', '', p.name));
+      d.appendChild(el('small', '', p.played + ' of ' + MIN_RACKS + ' racks played, ' + p.rw + ' won'));
+      li.appendChild(d);
+      wait.appendChild(li);
+    });
+    $('waitBlock').hidden = !st.waiting.length;
+
+    var recent = $('recentList');
+    recent.textContent = '';
+    list.slice(0, 20).forEach(function (m) {
+      var li = el('li');
+      var d = el('div');
+      d.appendChild(el('strong', '', m.a + ' ' + m.ra + DASH + m.rb + ' ' + m.b));
+      var meta = [];
+      var when = new Date(m.at);
+      if (!isNaN(when)) meta.push(when.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }));
+      meta.push('race to ' + m.raceTo);
+      if (Math.max(m.ra, m.rb) < m.raceTo) meta.push('ended early');
+      if (m.t) meta.push('tournament');
+      if (isPending(m.id) && storeState !== 'none') meta.push('on this phone only');
+      d.appendChild(el('small', '', meta.join(' \u00b7 ')));
+      li.appendChild(d);
+      var rm = el('button', 'btn', 'Remove');
+      rm.type = 'button';
+      rm.dataset.id = m.id;
+      li.appendChild(rm);
+      recent.appendChild(li);
+    });
+    $('recentBlock').hidden = !list.length;
+
+    var dl = $('knownNames');
+    dl.textContent = '';
+    st.names.forEach(function (n) {
+      var o = document.createElement('option');
+      o.value = n;
+      dl.appendChild(o);
+    });
+  }
+
+  /* =====================================================================
+     The match in progress
+     ===================================================================== */
+  var match = null;
+  var race = 5;
+
+  /* ---------- sections ---------- */
+  var TABS = ['play', 'tournament', 'leaderboard'];
+  var tab = 'play';
+  function setTab(name, fromHash) {
+    if (TABS.indexOf(name) < 0) name = 'play';
+    tab = name;
+    TABS.forEach(function (n) {
+      $('panel-' + n).hidden = n !== name;
+      var b = $('tabBtn-' + n);
+      b.classList.toggle('on', n === name);
+      if (n === name) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+    storeSet(K_TAB, name);
+    if (!fromHash) {
+      try { if (location.hash.slice(1) !== name) location.hash = name; } catch (e) {}
+    }
+  }
+
+  /* =====================================================================
+     Tournaments: everyone plays everyone, a set number of times
+     ===================================================================== */
+  var draft = { name: '', players: [], meetings: 1, raceTo: 5 };
+  var showTForm = false;
+  var formPinned = false;
+  var tSig = null;
+  var TIMES = ['', 'once', 'twice', '3 times', '4 times'];
+  var MAX_PLAYERS = 16;
+
+  function cleanTour(id, d) {
+    if (!d || typeof d !== 'object' || typeof id !== 'string' || !Array.isArray(d.players)) return null;
+    var seen = {}, players = [];
+    d.players.forEach(function (p) {
+      var n = cleanName(p), k = n.toLowerCase();
+      if (n && !seen[k] && players.length < MAX_PLAYERS) { seen[k] = true; players.push(n); }
+    });
+    var meetings = toInt(d.meetings, 4), raceTo = toInt(d.raceTo, MAX_RACE);
+    if (players.length < 2 || !meetings || !raceTo) return null;
+    return {
+      id: id,
+      name: typeof d.name === 'string' ? d.name.replace(/\s+/g, ' ').trim().slice(0, 30) : '',
+      players: players,
+      meetings: meetings,
+      raceTo: raceTo,
+      at: typeof d.at === 'string' ? d.at.slice(0, 30) : '',
+      status: d.status === 'finished' ? 'finished' : 'open'
+    };
+  }
+  function allTours() {
+    var seen = {}, out = [];
+    pendingT.concat(sharedT || []).forEach(function (t) {
+      if (seen[t.id]) return;
+      seen[t.id] = true;
+      out.push(t);
+    });
+    return out.sort(function (x, y) { return x.at < y.at ? 1 : x.at > y.at ? -1 : 0; });
+  }
+  function currentTour() { return allTours()[0] || null; }
+
+  // Circle method: each round pairs everyone off. With an odd number, one player sits out.
+  function schedule(t) {
+    var n = t.players.length, base = [], rounds = [], i;
+    for (i = 0; i < n; i++) base.push(i);
+    if (n % 2) base.push(-1);
+    var m = base.length;
+    for (var leg = 0; leg < t.meetings; leg++) {
+      var arr = base.slice();
+      for (var r = 0; r < m - 1; r++) {
+        var games = [], bye = -1;
+        for (i = 0; i < m / 2; i++) {
+          var x = arr[i], y = arr[m - 1 - i];
+          if (x < 0 || y < 0) { bye = x < 0 ? y : x; continue; }
+          var flip = (leg + r + i) % 2 === 1;   // share out who is listed, and breaks, first
+          games.push({
+            key: leg + ':' + Math.min(x, y) + ':' + Math.max(x, y),
+            a: flip ? y : x,
+            b: flip ? x : y
+          });
+        }
+        rounds.push({ no: rounds.length + 1, games: games, bye: bye });
+        arr.splice(1, 0, arr.pop());
+      }
+    }
+    return rounds;
+  }
+  function tourResults(t) {
+    var map = {};
+    allResults().forEach(function (m) {      // newest first, so a replayed fixture uses its latest result
+      if (m.t === t.id && m.f && !map[m.f]) map[m.f] = m;
+    });
+    return map;
+  }
+  function racksFor(m, name) { return nameKey(m.a) === nameKey(name) ? m.ra : m.rb; }
+  function tourTable(t, rounds, res) {
+    var rows = t.players.map(function (name) { return { name: name, p: 0, w: 0, l: 0, rf: 0, ra: 0 }; });
+    rounds.forEach(function (rd) {
+      rd.games.forEach(function (g) {
+        var m = res[g.key];
+        if (!m) return;
+        var A = rows[g.a], B = rows[g.b];
+        var sa = racksFor(m, A.name), sb = racksFor(m, B.name);
+        A.p++; B.p++;
+        A.rf += sa; A.ra += sb; B.rf += sb; B.ra += sa;
+        if (sa > sb) { A.w++; B.l++; }
+        else if (sb > sa) { B.w++; A.l++; }
+      });
+    });
+    return rows.sort(function (x, y) {
+      return y.w - x.w || (y.rf - y.ra) - (x.rf - x.ra) || y.rf - x.rf || x.name.localeCompare(y.name);
+    });
+  }
+  function tourSummary(n, meetings, raceTo) {
+    var total = n * (n - 1) / 2 * meetings, each = (n - 1) * meetings;
+    return plural(n, 'player', 'players') + '. Everyone plays everyone ' + TIMES[meetings] + ': ' +
+      plural(total, 'match', 'matches') + ', ' + each + ' each. Race to ' + raceTo + '.';
+  }
+
+  function drawTournament() {
+    var t = currentTour();
+    var loading = !t && storeState === 'connecting';
+    var form = $('tForm'), view = $('tView');
+    if (t && formPinned) showTForm = true;     // never pull the form away while it is being filled in
+    var formOn = !loading && (!t || showTForm);
+    $('tLoading').hidden = !loading;
+    form.hidden = !formOn;
+    $('tCancel').hidden = !t;
+    view.hidden = formOn || !t;
+    if (view.hidden) { tSig = null; return; }
+
+    var rounds = schedule(t), res = tourResults(t);
+    var sig = JSON.stringify([t, res]);
+    if (sig === tSig) return;
+    tSig = sig;
+    view.textContent = '';
+
+    var open = t.status !== 'finished';
+    var total = 0, played = 0, next = null, nextRound = 0;
+    rounds.forEach(function (rd) {
+      rd.games.forEach(function (g) {
+        total++;
+        if (res[g.key]) played++;
+        else if (!next) { next = g; nextRound = rd.no; }
+      });
+    });
+    var table = tourTable(t, rounds, res);
+
+    var head = el('div');
+    head.appendChild(el('h2', '', t.name || 'Tournament'));
+    head.appendChild(el('p', 'note', tourSummary(t.players.length, t.meetings, t.raceTo) + ' ' + played + ' of ' + total + ' played.'));
+    view.appendChild(head);
+
+    if (open && next) {
+      var box = el('div', 'upnext');
+      box.appendChild(el('span', 'label', 'Up next \u00b7 round ' + nextRound));
+      box.appendChild(el('strong', '', t.players[next.a] + ' v ' + t.players[next.b]));
+      var go = el('button', 'btn primary wide', 'Play this match');
+      go.type = 'button';
+      go.dataset.play = next.key;
+      box.appendChild(go);
+      view.appendChild(box);
+    } else if (played) {
+      view.appendChild(el('p', 'notice', (open ? 'All matches played. ' : 'Finished. ') + table[0].name + ' wins the tournament.'));
+    } else {
+      view.appendChild(el('p', 'note', 'Finished before any matches were played.'));
+    }
+
+    var wrap = el('div', 'table-wrap');
+    var tbl = el('table', 'lb tt');
+    var thead = el('thead'), hr = el('tr');
+    [['#', '', ''], ['Player', '', ''], ['P', 'num', 'Played'], ['W', 'num', 'Won'], ['L', 'num', 'Lost'], ['+/\u2212', 'num', 'Rack difference']].forEach(function (c) {
+      var th = el('th', c[1], c[0]);
+      th.scope = 'col';
+      if (c[2]) th.setAttribute('abbr', c[2]);
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    tbl.appendChild(thead);
+    var tb = el('tbody');
+    table.forEach(function (p, i) {
+      var tr = el('tr', i === 0 && p.p ? 'top' : '');
+      tr.appendChild(el('td', 'rank', i + 1));
+      var who = el('td', 'who');
+      who.appendChild(el('strong', '', p.name));
+      tr.appendChild(who);
+      tr.appendChild(el('td', 'num', p.p));
+      tr.appendChild(el('td', 'num', p.w));
+      tr.appendChild(el('td', 'num', p.l));
+      var diff = p.rf - p.ra;
+      tr.appendChild(el('td', 'num pct', (diff > 0 ? '+' : diff < 0 ? '\u2212' : '') + Math.abs(diff)));
+      tb.appendChild(tr);
+    });
+    tbl.appendChild(tb);
+    wrap.appendChild(tbl);
+    var tableBlock = el('div');
+    tableBlock.appendChild(wrap);
+    tableBlock.appendChild(el('p', 'note', 'P played, W won, L lost. +/\u2212 is racks won minus racks lost. Most wins is top, then the best rack difference.'));
+    view.appendChild(tableBlock);
+
+    rounds.forEach(function (rd) {
+      var block = el('div');
+      block.appendChild(el('h3', '', 'Round ' + rd.no));
+      if (rd.bye >= 0) block.appendChild(el('p', 'note', t.players[rd.bye] + ' sits this round out.'));
+      var ul = el('ul', 'plain');
+      rd.games.forEach(function (g) {
+        var li = el('li'), d = el('div'), A = t.players[g.a], B = t.players[g.b], m = res[g.key];
+        if (m) {
+          d.appendChild(el('strong', '', A + ' ' + racksFor(m, A) + DASH + racksFor(m, B) + ' ' + B));
+          li.appendChild(d);
+        } else {
+          d.appendChild(el('strong', '', A + ' v ' + B));
+          li.appendChild(d);
+          if (open) {
+            var pb = el('button', 'btn', 'Play');
+            pb.type = 'button';
+            pb.dataset.play = g.key;
+            li.appendChild(pb);
+          }
+        }
+        ul.appendChild(li);
+      });
+      block.appendChild(ul);
+      view.appendChild(block);
+    });
+
+    var actions = el('div', 'row');
+    var act;
+    if (open) {
+      act = el('button', next ? 'btn danger' : 'btn primary', next ? 'End tournament' : 'Finish tournament');
+      act.dataset.act = 'end';
+      if (!next) act.dataset.sure = '1';
+    } else {
+      act = el('button', 'btn primary', 'Start a new tournament');
+      act.dataset.act = 'new';
+    }
+    act.type = 'button';
+    actions.appendChild(act);
+    view.appendChild(actions);
+  }
+
+  function startFixture(t, key) {
+    var g = null;
+    schedule(t).forEach(function (rd) {
+      rd.games.forEach(function (x) { if (x.key === key) g = x; });
+    });
+    if (!g || t.status === 'finished') return;
+    match = {
+      names: { a: t.players[g.a], b: t.players[g.b] },
+      raceTo: t.raceTo, breakRule: 'alternate', firstBreak: 'a', history: [],
+      t: t.id, f: key
+    };
+    saveMatch();
+    showView();
+  }
+  function endTournament(id) {
+    var local = pendingT.filter(function (r) { return r.id === id; })[0];
+    if (local) {
+      local.status = 'finished';
+      storeSet(K_PENDING_T, pendingT);
+      render();
+      return;
+    }
+    if (!db) return;
+    db.doc('tournaments/' + id).update({ status: 'finished' }).then(function () {
+      sharedT = (sharedT || []).map(function (r) {
+        if (r.id !== id) return r;
+        var c = cleanTour(r.id, r);
+        c.status = 'finished';
+        return c;
+      });
+      render();
+    }, function () {
+      say('The tournament could not be ended. Your access to this page may not allow it.');
+    });
+  }
+  function onTourClick(e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    var t = currentTour();
+    if (!b || !t) return;
+    if (b.dataset.play) { startFixture(t, b.dataset.play); return; }
+    if (b.dataset.act === 'new') { showTForm = true; render(); return; }
+    if (b.dataset.act !== 'end') return;
+    if (b.dataset.sure || b.dataset.armed) { endTournament(t.id); return; }
+    b.dataset.armed = '1';
+    b.textContent = 'Tap again to end it';
+    setTimeout(function () {
+      if (!b.isConnected) return;
+      delete b.dataset.armed;
+      b.textContent = 'End tournament';
+    }, 4000);
+  }
+
+  /* ---------- new tournament form ---------- */
+  function tError(text) {
+    var e = $('tError');
+    e.textContent = text || '';
+    e.hidden = !text;
+  }
+  function drawDraft() {
+    var ul = $('tPlayers');
+    ul.textContent = '';
+    draft.players.forEach(function (p, i) {
+      var li = el('li'), d = el('div');
+      d.appendChild(el('strong', '', p));
+      li.appendChild(d);
+      var rm = el('button', 'btn', 'Remove');
+      rm.type = 'button';
+      rm.dataset.i = i;
+      li.appendChild(rm);
+      ul.appendChild(li);
+    });
+    $('tTimesOut').textContent = draft.meetings;
+    $('tTimesDown').disabled = draft.meetings <= 1;
+    $('tTimesUp').disabled = draft.meetings >= 4;
+    $('tRaceOut').textContent = draft.raceTo;
+    $('tRaceDown').disabled = draft.raceTo <= 1;
+    $('tRaceUp').disabled = draft.raceTo >= MAX_RACE;
+    var n = draft.players.length;
+    $('tSummary').textContent = n < 2 ? 'Add at least 2 players.' : tourSummary(n, draft.meetings, draft.raceTo);
+    storeSet(K_TDRAFT, draft);
+  }
+  function addPlayer() {
+    var input = $('tPlayer'), name = cleanName(input.value);
+    if (!name) return false;
+    if (draft.players.some(function (p) { return nameKey(p) === nameKey(name); })) {
+      tError(name + ' is already in.');
+      return false;
+    }
+    if (draft.players.length >= MAX_PLAYERS) {
+      tError('A tournament takes up to ' + MAX_PLAYERS + ' players.');
+      return false;
+    }
+    tError('');
+    draft.players.push(name);
+    input.value = '';
+    drawDraft();
+    return true;
+  }
+  function startTournament(ev) {
+    ev.preventDefault();
+    if (cleanName($('tPlayer').value) && !addPlayer()) return;   // a name still in the box counts
+    if (draft.players.length < 2) { tError('Add at least 2 players.'); $('tPlayer').focus(); return; }
+    tError('');
+    var rec = cleanTour('t' + newId(), {
+      name: draft.name, players: draft.players, meetings: draft.meetings, raceTo: draft.raceTo,
+      at: new Date().toISOString(), status: 'open'
+    });
+    if (!rec) return;
+    pendingT.push(rec);
+    storeSet(K_PENDING_T, pendingT);
+    draft.name = '';
+    $('tName').value = '';
+    storeSet(K_TDRAFT, draft);
+    showTForm = false;
+    formPinned = false;
+    render();
+    flush();
+    try { window.scrollTo(0, 0); } catch (e) {}
+  }
+
+  /* =====================================================================
+     Playing a match
+     ===================================================================== */
+
+  function cleanMatch(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.names) return null;
+    var a = cleanName(raw.names.a), b = cleanName(raw.names.b), r = toInt(raw.raceTo, MAX_RACE);
+    if (!a || !b || !r) return null;
+    var out = {
+      names: { a: a, b: b },
+      raceTo: r,
+      breakRule: raw.breakRule === 'winner' ? 'winner' : 'alternate',
+      firstBreak: raw.firstBreak === 'b' ? 'b' : 'a',
+      history: Array.isArray(raw.history)
+        ? raw.history.filter(function (x) { return x === 'a' || x === 'b'; }).slice(0, MAX_RACE * 2)
+        : []
+    };
+    if (typeof raw.t === 'string' && typeof raw.f === 'string' && raw.t && raw.f) { out.t = raw.t; out.f = raw.f; }
+    return out;
+  }
+  function saveMatch() { storeSet(K_MATCH, match); }
+
+  function score(side) {
+    var n = 0;
+    for (var i = 0; i < match.history.length; i++) if (match.history[i] === side) n++;
+    return n;
+  }
+  function winner() {
+    if (score('a') >= match.raceTo) return 'a';
+    if (score('b') >= match.raceTo) return 'b';
+    return null;
+  }
+  function breaker() {
+    var h = match.history;
+    if (match.breakRule === 'winner') return h.length ? h[h.length - 1] : match.firstBreak;
+    return h.length % 2 === 0 ? match.firstBreak : other(match.firstBreak);
+  }
+
+  var lastAdd = 0;
+  function addRack(side) {
+    var now = Date.now();
+    if (!match || winner() || now - lastAdd < 350) return;   // ignore a bounced double tap
+    lastAdd = now;
+    match.history.push(side);
+    saveMatch();
+    renderMatch();
+    var btn = $('score' + up(side));
+    btn.classList.remove('bump');
+    void btn.offsetWidth;
+    btn.classList.add('bump');
+    try { if (navigator.vibrate) navigator.vibrate(winner() ? [40, 60, 120] : 18); } catch (e) {}
+  }
+  function removeRack(side) {
+    var i = match.history.lastIndexOf(side);
+    if (i < 0) return;
+    match.history.splice(i, 1);
+    saveMatch();
+    renderMatch();
+  }
+  function undo() {
+    if (!match.history.length) return;
+    match.history.pop();
+    saveMatch();
+    renderMatch();
+  }
+
+  function renderMatch() {
+    if (!match) return;
+    var w = winner(), br = breaker();
+    SIDES.forEach(function (side) {
+      var S = up(side), s = score(side), o = score(other(side)), name = match.names[side];
+      var box = $('side' + S);
+      $('num' + S).textContent = s;
+      $('name' + S).textContent = name;
+      box.classList.toggle('won', w === side);
+      box.classList.toggle('lost', !!w && w !== side);
+      $('break' + S).classList.toggle('off', !!w || br !== side);
+
+      var chip = '';
+      if (w === side) chip = 'Wins ' + s + DASH + o;
+      else if (!w && match.raceTo > 1 && s === match.raceTo - 1) chip = o === s ? 'Hill-hill' : 'On the hill';
+      $('chip' + S).textContent = chip;
+
+      var sb = $('score' + S);
+      sb.disabled = !!w;
+      sb.setAttribute('aria-label', name + ', ' + plural(s, 'rack', 'racks') + '. Tap to add a rack.');
+      $('minus' + S).disabled = s === 0;
+
+      var html = '';
+      for (var i = 0; i < match.raceTo; i++) {
+        html += '<i class="bead' + (i < s ? ' on' : '') + (i === s ? ' next' : '') + '"></i>';
+      }
+      $('beads' + S).innerHTML = html;
+    });
+    $('raceNum').textContent = match.raceTo;
+    $('undoBtn').disabled = !match.history.length;
+    $('saveBtn').hidden = !w;
+    $('saveEarlyBtn').disabled = !match.history.length;
+    $('saveEarlyBtn').hidden = !!w;
+    $('fbALabel').textContent = match.names.a;
+    $('fbBLabel').textContent = match.names.b;
+  }
+
+  function showView() {
+    var on = !!match;
+    $('match').hidden = !on;
+    $('home').hidden = on;
+    if (on) { renderMatch(); keepAwake(); }
+    else releaseWake();
+  }
+
+  function finishMatch() {
+    if (!match) return;
+    var ra = score('a'), rb = score('b');
+    if (ra + rb === 0) return;
+    var rec = {
+      id: newId(), a: match.names.a, b: match.names.b, ra: ra, rb: rb,
+      raceTo: match.raceTo, at: new Date().toISOString()
+    };
+    if (match.t) { rec.t = match.t; rec.f = match.f; }
+    match = null;
+    saveMatch();
+    closeSheet();
+    showView();
+    addResult(rec);
+    say('Saved: ' + rec.a + ' ' + ra + DASH + rb + ' ' + rec.b + '.');
+    setTab(rec.t ? 'tournament' : 'leaderboard');
+    try { window.scrollTo(0, 0); } catch (e) {}
+  }
+  function scrapMatch() {
+    match = null;
+    saveMatch();
+    closeSheet();
+    showView();
+  }
+
+  /* ---------- match menu ---------- */
+  var armTimer = null;
+  function disarmScrap() {
+    clearTimeout(armTimer);
+    var b = $('scrapBtn');
+    delete b.dataset.armed;
+    b.textContent = 'Scrap match';
+  }
+  function openSheet() {
+    if (!match) return;
+    disarmScrap();
+    $(match.breakRule === 'winner' ? 'brWin' : 'brAlt').checked = true;
+    $(match.firstBreak === 'b' ? 'fbB' : 'fbA').checked = true;
+    $('sheet').hidden = false;
+    $('match').inert = true;
+    $('sheet').scrollTop = 0;
+    try { $('doneBtn').focus(); } catch (e) {}
+  }
+  function closeSheet() {
+    if ($('sheet').hidden) return;
+    $('sheet').hidden = true;
+    $('match').inert = false;
+    try { if (match) $('menuBtn').focus(); } catch (e) {}
+  }
+
+  /* ---------- keeping the screen on during a match ---------- */
+  var wakeLock = null;
+  function renderWake() {
+    $('wakeNote').textContent = wakeLock
+      ? 'The screen stays on while a match is open.'
+      : 'This phone may dim or lock during a long rack. Turn off auto-lock in its settings if it does.';
+  }
+  function keepAwake() {
+    if (!match || wakeLock || !('wakeLock' in navigator) || document.visibilityState !== 'visible') { renderWake(); return; }
+    try {
+      navigator.wakeLock.request('screen').then(function (lock) {
+        wakeLock = lock;
+        lock.addEventListener('release', function () { wakeLock = null; renderWake(); });
+        if (!match) releaseWake();
+        renderWake();
+      }).catch(renderWake);
+    } catch (e) { renderWake(); }
+  }
+  function releaseWake() {
+    try { if (wakeLock) wakeLock.release(); } catch (e) {}
+    wakeLock = null;
+  }
+
+  /* =====================================================================
+     New match form
+     ===================================================================== */
+  function renderRace() {
+    $('raceOut').textContent = race;
+    $('raceNote').textContent = 'First to ' + plural(race, 'rack', 'racks') + ' wins the match.';
+    $('raceDown').disabled = race <= 1;
+    $('raceUp').disabled = race >= MAX_RACE;
+  }
+  function formError(text) {
+    var e = $('formError');
+    e.textContent = text || '';
+    e.hidden = !text;
+  }
+  function startMatch(ev) {
+    ev.preventDefault();
+    var a = cleanName($('p1').value), b = cleanName($('p2').value);
+    if (!a || !b) { formError('Enter a name for both players.'); (a ? $('p2') : $('p1')).focus(); return; }
+    if (nameKey(a) === nameKey(b)) { formError('The two players need different names.'); $('p2').focus(); return; }
+    formError('');
+    storeSet(K_LAST, { a: a, b: b, raceTo: race });
+    match = { names: { a: a, b: b }, raceTo: race, breakRule: 'alternate', firstBreak: 'a', history: [] };
+    saveMatch();
+    showView();
+  }
+
+  /* ---------- wiring ---------- */
+  var armedId = null, armedTimer = null;
+  function wire() {
+    $('setupForm').addEventListener('submit', startMatch);
+    $('raceDown').addEventListener('click', function () { race = Math.max(1, race - 1); renderRace(); });
+    $('raceUp').addEventListener('click', function () { race = Math.min(MAX_RACE, race + 1); renderRace(); });
+
+    SIDES.forEach(function (side) {
+      var S = up(side);
+      $('score' + S).addEventListener('click', function () { addRack(side); });
+      $('minus' + S).addEventListener('click', function () { removeRack(side); });
+    });
+    $('undoBtn').addEventListener('click', undo);
+    $('menuBtn').addEventListener('click', openSheet);
+    $('saveBtn').addEventListener('click', finishMatch);
+    $('doneBtn').addEventListener('click', closeSheet);
+    $('saveEarlyBtn').addEventListener('click', finishMatch);
+    $('scrapBtn').addEventListener('click', function () {
+      var b = $('scrapBtn');
+      if (b.dataset.armed) { disarmScrap(); scrapMatch(); return; }
+      b.dataset.armed = '1';
+      b.textContent = 'Tap again to scrap it';
+      armTimer = setTimeout(disarmScrap, 4000);
+    });
+    $('sheet').addEventListener('change', function (e) {
+      if (!match) return;
+      if (e.target.name === 'breakRule') match.breakRule = e.target.value === 'winner' ? 'winner' : 'alternate';
+      else if (e.target.name === 'firstBreak') match.firstBreak = e.target.value === 'b' ? 'b' : 'a';
+      else return;
+      saveMatch();
+      renderMatch();
+    });
+
+    $('recentList').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-id]') : null;
+      if (!b) return;
+      var id = b.dataset.id;
+      clearTimeout(armedTimer);
+      if (armedId === id) { armedId = null; removeResult(id); return; }
+      var old = armedId && $('recentList').querySelector('button[data-id="' + armedId + '"]');
+      if (old) old.textContent = 'Remove';
+      armedId = id;
+      b.textContent = 'Tap again to remove';
+      armedTimer = setTimeout(function () {
+        armedId = null;
+        if (b.isConnected) b.textContent = 'Remove';
+      }, 4000);
+    });
+
+    TABS.forEach(function (n) {
+      $('tabBtn-' + n).addEventListener('click', function () { setTab(n); });
+    });
+    window.addEventListener('hashchange', function () {
+      var h = location.hash.slice(1);
+      if (TABS.indexOf(h) > -1 && h !== tab) setTab(h, true);
+    });
+
+    $('tForm').addEventListener('submit', startTournament);
+    $('tForm').addEventListener('focusin', function () { if (!currentTour()) formPinned = true; });
+    $('tAdd').addEventListener('click', function () { addPlayer(); $('tPlayer').focus(); });
+    $('tPlayer').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); addPlayer(); }
+    });
+    $('tName').addEventListener('input', function (e) {
+      draft.name = e.target.value.slice(0, 30);
+      storeSet(K_TDRAFT, draft);
+    });
+    $('tPlayers').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-i]') : null;
+      if (!b) return;
+      draft.players.splice(+b.dataset.i, 1);
+      drawDraft();
+    });
+    $('tTimesDown').addEventListener('click', function () { draft.meetings = Math.max(1, draft.meetings - 1); drawDraft(); });
+    $('tTimesUp').addEventListener('click', function () { draft.meetings = Math.min(4, draft.meetings + 1); drawDraft(); });
+    $('tRaceDown').addEventListener('click', function () { draft.raceTo = Math.max(1, draft.raceTo - 1); drawDraft(); });
+    $('tRaceUp').addEventListener('click', function () { draft.raceTo = Math.min(MAX_RACE, draft.raceTo + 1); drawDraft(); });
+    $('tCancel').addEventListener('click', function () { showTForm = false; formPinned = false; render(); });
+    $('tView').addEventListener('click', onTourClick);
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !$('sheet').hidden) closeSheet();
+    });
+    document.addEventListener('visibilitychange', keepAwake);
+    document.addEventListener('pointerdown', keepAwake);
+  }
+
+  function start(data) {
+    match = cleanMatch(data && data.match ? data.match : storeGet(K_MATCH));
+    var last = storeGet(K_LAST);
+    if (last) {
+      $('p1').value = cleanName(last.a);
+      $('p2').value = cleanName(last.b);
+      race = toInt(last.raceTo, MAX_RACE) || race;
+    }
+    var d = storeGet(K_TDRAFT);
+    if (d && typeof d === 'object') {
+      var seen = {};
+      draft.name = typeof d.name === 'string' ? d.name.slice(0, 30) : '';
+      (Array.isArray(d.players) ? d.players : []).forEach(function (p) {
+        var n = cleanName(p);
+        if (n && !seen[nameKey(n)] && draft.players.length < MAX_PLAYERS) { seen[nameKey(n)] = true; draft.players.push(n); }
+      });
+      draft.meetings = toInt(d.meetings, 4) || 1;
+      draft.raceTo = toInt(d.raceTo, MAX_RACE) || 5;
+    }
+    $('tName').value = draft.name;
+    wire();
+    renderRace();
+    drawDraft();
+    var h = location.hash.slice(1), savedTab = storeGet(K_TAB);
+    setTab(TABS.indexOf(h) > -1 ? h : (typeof savedTab === 'string' ? savedTab : 'play'), true);
+    render();
+    showView();
+    initStore();
+  }
+
+  function boot() {
+    var hot = window.claude && window.claude.hot;
+    try { if (hot && hot.snapshot) hot.snapshot(function () { return { match: match }; }); } catch (e) {}
+    if (hot && hot.ready) hot.ready(start);
+    else start((hot && hot.data) || {});
+  }
+
+  /* =====================================================================
+     Password screen. Only the website copy shows it: inside Claude the page's
+     own sharing settings decide who gets in. The password itself is not in
+     this file, only a scrambled check value. It keeps casual visitors out;
+     it is not strong security, because this page's code is public.
+     ===================================================================== */
+  var GATE = '0b2fc5297225062f02e5fc5f3b709490d6328fe24d706eb83726cca2262a09e8';
+  var GATE_SALT = 'wadswickpool';
+  var GATE_ROUNDS = 20000;
+  var K_GATE = 'eightball-gate-v1';
+
+  function sha256(s) {
+    var K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var rr = function (v, n) { return (v >>> n) | (v << (32 - n)); };
+    var bytes = [], i, off;
+    s = unescape(encodeURIComponent(s));
+    for (i = 0; i < s.length; i++) bytes.push(s.charCodeAt(i));
+    var bits = bytes.length * 8;
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    for (i = 7; i >= 0; i--) bytes.push(i > 3 ? 0 : (bits >>> (i * 8)) & 255);
+    var w = new Array(64);
+    for (off = 0; off < bytes.length; off += 64) {
+      for (i = 0; i < 16; i++) {
+        w[i] = (bytes[off + 4 * i] << 24) | (bytes[off + 4 * i + 1] << 16) | (bytes[off + 4 * i + 2] << 8) | bytes[off + 4 * i + 3];
+      }
+      for (i = 16; i < 64; i++) {
+        var s0 = rr(w[i - 15], 7) ^ rr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        var s1 = rr(w[i - 2], 17) ^ rr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+      }
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (i = 0; i < 64; i++) {
+        var t1 = (h + (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+        var t2 = ((rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+      H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+    }
+    return H.map(function (x) { return ('00000000' + (x >>> 0).toString(16)).slice(-8); }).join('');
+  }
+  function gateHash(pw) {
+    var hsh = sha256(GATE_SALT + pw.toLowerCase().replace(/\s+/g, ''));   // capitals and spaces don't matter
+    for (var i = 0; i < GATE_ROUNDS; i++) hsh = sha256(hsh + GATE_SALT);
+    return hsh;
+  }
+
+  var insideClaude = !!(window.claude && window.claude.use);
+  if (insideClaude || GATE.length !== 64 || storeGet(K_GATE) === GATE) {
+    boot();
+  } else {
+    $('home').hidden = true;
+    $('gate').hidden = false;
+    $('gateForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var input = $('gatePw'), err = $('gateError'), btn = $('gateBtn');
+      if (!input.value) { input.focus(); return; }
+      btn.disabled = true;
+      btn.textContent = 'Checking\u2026';
+      err.hidden = true;
+      setTimeout(function () {
+        var ok = gateHash(input.value) === GATE;
+        btn.disabled = false;
+        btn.textContent = 'Enter';
+        if (!ok) {
+          err.textContent = 'That is not the password. Try again.';
+          err.hidden = false;
+          input.value = '';
+          input.focus();
+          return;
+        }
+        storeSet(K_GATE, GATE);
+        $('gate').hidden = true;
+        boot();
+      }, 30);
+    });
+    try { $('gatePw').focus(); } catch (e) {}
+  }
+})();
+</script>
+</body>
+</html>
