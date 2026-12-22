@@ -1,6 +1,6 @@
 # Wadswick Pool
 
-8-ball scoreboard, leaderboard and tournament page for wadswickpool.co.uk.
+American 8-ball scoreboard, tournaments, leaderboard and rules for wadswickpool.co.uk. A Wadswick Padel × C.G. Electrical Services page.
 
 The whole site is `index.html`. It runs in a phone browser with nothing to install.
 Scores, the leaderboard and tournaments are saved in the browser of the phone that enters them.
