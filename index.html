@@ -585,6 +585,41 @@ input[type="text"], input[type="password"] {
   <section class="panel" id="panel-tournament" hidden>
     <p class="note" id="tLoading">Loading the tournament…</p>
     <div class="stack" id="tView" hidden></div>
+    <form class="setup" id="tLock" novalidate hidden>
+      <h3>Locked</h3>
+      <p class="note">Anyone can view this tournament. Enter the organiser passcode to enter scores or change the players.</p>
+      <div class="field">
+        <label class="label" for="tCodeIn">Organiser passcode</label>
+        <div class="add-row">
+          <input type="text" id="tCodeIn" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="4 digits">
+          <button class="btn primary" id="tUnlockBtn" type="submit">Unlock</button>
+        </div>
+      </div>
+      <p class="error" id="tLockError" role="alert" hidden></p>
+    </form>
+    <div class="setup" id="tManage" hidden>
+      <h3>Organiser</h3>
+      <div class="field">
+        <label class="label" for="tAddIn">Add a player</label>
+        <div class="add-row">
+          <input type="text" id="tAddIn" maxlength="16" list="knownNames" autocomplete="off" autocapitalize="words" placeholder="Name" enterkeyhint="done">
+          <button class="btn" id="tAddBtn" type="button">Add</button>
+        </div>
+      </div>
+      <p class="error" id="tManageError" role="alert" hidden></p>
+      <ul class="plain" id="tRoster"></ul>
+      <div class="row">
+        <button class="btn danger" id="tEndBtn" type="button">End tournament</button>
+        <button class="btn" id="tLockBtn" type="button">Lock on this phone</button>
+      </div>
+    </div>
+    <div class="stack" id="tMore" hidden>
+      <div id="tAllBlock" hidden>
+        <h3>All tournaments</h3>
+        <ul class="plain" id="tAll"></ul>
+      </div>
+      <div class="row"><button class="btn" id="tNewBtn" type="button">New tournament</button></div>
+    </div>
     <form class="setup" id="tForm" novalidate hidden>
       <h2>New tournament</h2>
       <p class="note">Everyone plays everyone. Add the players and the page works out who plays who.</p>
@@ -615,6 +650,11 @@ input[type="text"], input[type="password"] {
           <output id="tRaceOut">5</output>
           <button class="btn" id="tRaceUp" type="button" aria-label="Longer race">+</button>
         </div>
+      </div>
+      <div class="field">
+        <label class="label" for="tCode">Organiser passcode</label>
+        <input type="text" id="tCode" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="4 digits">
+        <p class="note">Anyone can view the tournament. Only people with this passcode can enter scores or change the players.</p>
       </div>
       <p class="note" id="tSummary"></p>
       <p class="error" id="tError" role="alert" hidden></p>
@@ -883,12 +923,15 @@ input[type="text"], input[type="password"] {
 
   var MIN_RACKS = 8;          // racks a player must have played to be ranked
   var MAX_RACE = 15;
+  var MAX_PLAYERS = 16;       // set up here because saved tournaments are read back before anything else runs
   var K_MATCH = 'eightball-match-v1';     // match in progress on this phone
   var K_PENDING = 'eightball-pending-v1'; // results not yet in the shared store
   var K_LAST = 'eightball-last-v1';       // last names and race length used
   var K_PENDING_T = 'eightball-pending-t-v1'; // tournaments not yet in the shared store
   var K_TDRAFT = 'eightball-tdraft-v1';   // the new-tournament form as last filled in
   var K_TAB = 'eightball-tab-v1';         // which section was open
+  var K_UNLOCK = 'eightball-unlock-v1';   // tournaments this phone has the passcode for
+  var K_SELT = 'eightball-tour-v1';       // which tournament was last viewed
   var SIDES = ['a', 'b'];
 
   var $ = function (id) { return document.getElementById(id); };
@@ -1008,7 +1051,7 @@ input[type="text"], input[type="password"] {
     if (!rec) return;
     flushing = true;
     var body = isT
-      ? { name: rec.name, players: rec.players, meetings: rec.meetings, raceTo: rec.raceTo, at: rec.at, status: rec.status }
+      ? tourBody(rec)
       : { a: rec.a, b: rec.b, ra: rec.ra, rb: rec.rb, raceTo: rec.raceTo, at: rec.at };
     if (!isT && rec.t) { body.t = rec.t; body.f = rec.f; }
     db.doc((isT ? 'tournaments/' : 'matches/') + rec.id).set(body).then(function () {
@@ -1246,7 +1289,6 @@ input[type="text"], input[type="password"] {
   var formPinned = false;
   var tSig = null;
   var TIMES = ['', 'once', 'twice', '3 times', '4 times'];
-  var MAX_PLAYERS = 16;
 
   function cleanTour(id, d) {
     if (!d || typeof d !== 'object' || typeof id !== 'string' || !Array.isArray(d.players)) return null;
@@ -1257,15 +1299,27 @@ input[type="text"], input[type="password"] {
     });
     var meetings = toInt(d.meetings, 4), raceTo = toInt(d.raceTo, MAX_RACE);
     if (players.length < 2 || !meetings || !raceTo) return null;
-    return {
+    var left = [];
+    if (Array.isArray(d.left)) d.left.forEach(function (i) {
+      if (Number.isInteger(i) && i >= 0 && i < players.length && left.indexOf(i) < 0) left.push(i);
+    });
+    var out = {
       id: id,
       name: typeof d.name === 'string' ? d.name.replace(/\s+/g, ' ').trim().slice(0, 30) : '',
       players: players,
+      left: left,                // positions in players of people who have left; positions never move
       meetings: meetings,
       raceTo: raceTo,
       at: typeof d.at === 'string' ? d.at.slice(0, 30) : '',
       status: d.status === 'finished' ? 'finished' : 'open'
     };
+    if (typeof d.code === 'string' && /^[0-9a-f]{64}$/.test(d.code)) out.code = d.code;   // scrambled passcode
+    return out;
+  }
+  function tourBody(t) {
+    var body = { name: t.name, players: t.players, left: t.left, meetings: t.meetings, raceTo: t.raceTo, at: t.at, status: t.status };
+    if (t.code) body.code = t.code;
+    return body;
   }
   function allTours() {
     var seen = {}, out = [];
@@ -1276,7 +1330,45 @@ input[type="text"], input[type="password"] {
     });
     return out.sort(function (x, y) { return x.at < y.at ? 1 : x.at > y.at ? -1 : 0; });
   }
-  function currentTour() { return allTours()[0] || null; }
+  var selTour = null;
+  function currentTour() {
+    var all = allTours();
+    for (var i = 0; i < all.length; i++) if (all[i].id === selTour) return all[i];
+    return all[0] || null;     // the newest, unless another was picked
+  }
+  function selectTour(id) { selTour = id; storeSet(K_SELT, id); }
+
+  /* Organiser passcode. A 4-digit code is a courtesy lock that stops people changing a
+     tournament by accident or on a whim; it is not strong security. */
+  var unlockMem = {};
+  function codeHash(id, code) {
+    var hsh = sha256('wp-tour:' + id + ':' + code);
+    for (var i = 0; i < 200; i++) hsh = sha256(hsh + id);
+    return hsh;
+  }
+  function unlocked(t) {
+    if (!t.code) return true;
+    if (unlockMem[t.id] === t.code) return true;
+    var u = storeGet(K_UNLOCK);
+    return !!u && typeof u === 'object' && u[t.id] === t.code;
+  }
+  function setUnlocked(t, on) {
+    var u = storeGet(K_UNLOCK);
+    if (!u || typeof u !== 'object') u = {};
+    if (on) { u[t.id] = t.code; unlockMem[t.id] = t.code; }
+    else { delete u[t.id]; delete unlockMem[t.id]; }
+    storeSet(K_UNLOCK, u);
+  }
+  function isLeft(t, i) { return t.left.indexOf(i) > -1; }
+  // The fixtures that still count: someone who has left keeps the matches they played and loses the rest.
+  function tourRounds(t, res) {
+    var out = [];
+    schedule(t).forEach(function (rd) {
+      var games = rd.games.filter(function (g) { return res[g.key] || (!isLeft(t, g.a) && !isLeft(t, g.b)); });
+      if (games.length) out.push({ no: out.length + 1, games: games, bye: rd.bye >= 0 && !isLeft(t, rd.bye) ? rd.bye : -1 });
+    });
+    return out;
+  }
 
   // Circle method: each round pairs everyone off. With an odd number, one player sits out.
   function schedule(t) {
@@ -1313,7 +1405,7 @@ input[type="text"], input[type="password"] {
   }
   function racksFor(m, name) { return nameKey(m.a) === nameKey(name) ? m.ra : m.rb; }
   function tourTable(t, rounds, res) {
-    var rows = t.players.map(function (name) { return { name: name, p: 0, w: 0, l: 0, rf: 0, ra: 0 }; });
+    var rows = t.players.map(function (name, i) { return { name: name, left: isLeft(t, i), p: 0, w: 0, l: 0, rf: 0, ra: 0 }; });
     rounds.forEach(function (rd) {
       rd.games.forEach(function (g) {
         var m = res[g.key];
@@ -1326,7 +1418,7 @@ input[type="text"], input[type="password"] {
         else if (sb > sa) { B.w++; A.l++; }
       });
     });
-    return rows.sort(function (x, y) {
+    return rows.filter(function (r) { return !r.left || r.p > 0; }).sort(function (x, y) {
       return y.w - x.w || (y.rf - y.ra) - (x.rf - x.ra) || y.rf - x.rf || x.name.localeCompare(y.name);
     });
   }
@@ -1342,19 +1434,24 @@ input[type="text"], input[type="password"] {
     var form = $('tForm'), view = $('tView');
     if (t && formPinned) showTForm = true;     // never pull the form away while it is being filled in
     var formOn = !loading && (!t || showTForm);
+    var viewOn = !formOn && !!t;
+    var open = viewOn && t.status !== 'finished';
+    var can = viewOn && unlocked(t);
     $('tLoading').hidden = !loading;
     form.hidden = !formOn;
     $('tCancel').hidden = !t;
-    view.hidden = formOn || !t;
-    if (view.hidden) { tSig = null; return; }
+    view.hidden = !viewOn;
+    $('tLock').hidden = !(open && !can);
+    $('tManage').hidden = !(open && can);
+    $('tMore').hidden = !viewOn;
+    if (!viewOn) { tSig = null; return; }
 
-    var rounds = schedule(t), res = tourResults(t);
-    var sig = JSON.stringify([t, res]);
+    var res = tourResults(t), rounds = tourRounds(t, res), tours = allTours();
+    var sig = JSON.stringify([t, res, can, tours.map(function (x) { return [x.id, x.name, x.status]; })]);
     if (sig === tSig) return;
     tSig = sig;
     view.textContent = '';
 
-    var open = t.status !== 'finished';
     var total = 0, played = 0, next = null, nextRound = 0;
     rounds.forEach(function (rd) {
       rd.games.forEach(function (g) {
@@ -1364,24 +1461,30 @@ input[type="text"], input[type="password"] {
       });
     });
     var table = tourTable(t, rounds, res);
+    var active = t.players.length - t.left.length;
 
     var head = el('div');
     head.appendChild(el('h2', '', t.name || 'Tournament'));
-    head.appendChild(el('p', 'note', tourSummary(t.players.length, t.meetings, t.raceTo) + ' ' + played + ' of ' + total + ' played.'));
+    head.appendChild(el('p', 'note', plural(active, 'player', 'players') + '. Everyone plays everyone ' + TIMES[t.meetings] +
+      '. Race to ' + t.raceTo + '. ' + played + ' of ' + plural(total, 'match', 'matches') + ' played.'));
     view.appendChild(head);
 
     if (open && next) {
       var box = el('div', 'upnext');
       box.appendChild(el('span', 'label', 'Up next \u00b7 round ' + nextRound));
       box.appendChild(el('strong', '', t.players[next.a] + ' v ' + t.players[next.b]));
-      var go = el('button', 'btn primary wide', 'Play this match');
-      go.type = 'button';
-      go.dataset.play = next.key;
-      box.appendChild(go);
+      if (can) {
+        var go = el('button', 'btn primary wide', 'Play this match');
+        go.type = 'button';
+        go.dataset.play = next.key;
+        box.appendChild(go);
+      } else {
+        box.appendChild(el('p', 'note', 'Locked. Enter the organiser passcode below to play it.'));
+      }
       view.appendChild(box);
-    } else if (played) {
+    } else if (played && table.length) {
       view.appendChild(el('p', 'notice', (open ? 'All matches played. ' : 'Finished. ') + table[0].name + ' wins the tournament.'));
-    } else {
+    } else if (!open) {
       view.appendChild(el('p', 'note', 'Finished before any matches were played.'));
     }
 
@@ -1402,6 +1505,7 @@ input[type="text"], input[type="password"] {
       tr.appendChild(el('td', 'rank', i + 1));
       var who = el('td', 'who');
       who.appendChild(el('strong', '', p.name));
+      if (p.left) who.appendChild(el('small', '', 'Left the tournament'));
       tr.appendChild(who);
       tr.appendChild(el('td', 'num', p.p));
       tr.appendChild(el('td', 'num', p.w));
@@ -1423,39 +1527,65 @@ input[type="text"], input[type="password"] {
       if (rd.bye >= 0) block.appendChild(el('p', 'note', t.players[rd.bye] + ' sits this round out.'));
       var ul = el('ul', 'plain');
       rd.games.forEach(function (g) {
-        var li = el('li'), d = el('div'), A = t.players[g.a], B = t.players[g.b], m = res[g.key];
+        var li = el('li'), d = el('div'), A = t.players[g.a], B = t.players[g.b], m = res[g.key], btn = null;
         if (m) {
           d.appendChild(el('strong', '', A + ' ' + racksFor(m, A) + DASH + racksFor(m, B) + ' ' + B));
-          li.appendChild(d);
+          if (open && can) { btn = el('button', 'btn', 'Clear'); btn.dataset.clear = g.key; }
         } else {
           d.appendChild(el('strong', '', A + ' v ' + B));
-          li.appendChild(d);
-          if (open) {
-            var pb = el('button', 'btn', 'Play');
-            pb.type = 'button';
-            pb.dataset.play = g.key;
-            li.appendChild(pb);
-          }
+          if (open && can) { btn = el('button', 'btn', 'Play'); btn.dataset.play = g.key; }
         }
+        li.appendChild(d);
+        if (btn) { btn.type = 'button'; li.appendChild(btn); }
         ul.appendChild(li);
       });
       block.appendChild(ul);
       view.appendChild(block);
     });
 
-    var actions = el('div', 'row');
-    var act;
-    if (open) {
-      act = el('button', next ? 'btn danger' : 'btn primary', next ? 'End tournament' : 'Finish tournament');
-      act.dataset.act = 'end';
-      if (!next) act.dataset.sure = '1';
-    } else {
-      act = el('button', 'btn primary', 'Start a new tournament');
-      act.dataset.act = 'new';
-    }
-    act.type = 'button';
-    actions.appendChild(act);
-    view.appendChild(actions);
+    // organiser panel: roster and the end button
+    var roster = $('tRoster');
+    roster.textContent = '';
+    t.players.forEach(function (name, i) {
+      var gone = isLeft(t, i), li = el('li'), d = el('div');
+      d.appendChild(el('strong', '', name));
+      if (gone) d.appendChild(el('small', '', 'Left. Matches already played still count.'));
+      li.appendChild(d);
+      var rb = el('button', 'btn', gone ? 'Bring back' : 'Remove');
+      rb.type = 'button';
+      rb.dataset.i = i;
+      rb.dataset.gone = gone ? '1' : '';
+      li.appendChild(rb);
+      roster.appendChild(li);
+    });
+    var endBtn = $('tEndBtn');
+    delete endBtn.dataset.armed;
+    endBtn.className = next ? 'btn danger' : 'btn primary';
+    endBtn.textContent = next ? 'End tournament' : 'Finish tournament';
+    if (next) delete endBtn.dataset.sure; else endBtn.dataset.sure = '1';
+    $('tLockBtn').hidden = !t.code;
+
+    // every tournament, so a long-running one stays easy to find
+    var all = $('tAll');
+    all.textContent = '';
+    tours.forEach(function (x) {
+      var li = el('li'), d = el('div');
+      d.appendChild(el('strong', '', x.name || 'Tournament'));
+      var when = new Date(x.at), bits = [x.status === 'finished' ? 'Finished' : 'In progress'];
+      if (!isNaN(when)) bits.push('started ' + when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }));
+      d.appendChild(el('small', '', bits.join(' \u00b7 ')));
+      li.appendChild(d);
+      if (x.id !== t.id) {
+        var vb = el('button', 'btn', 'View');
+        vb.type = 'button';
+        vb.dataset.view = x.id;
+        li.appendChild(vb);
+      } else {
+        li.appendChild(el('small', '', 'Showing'));
+      }
+      all.appendChild(li);
+    });
+    $('tAllBlock').hidden = tours.length < 2;
   }
 
   function startFixture(t, key) {
@@ -1463,7 +1593,7 @@ input[type="text"], input[type="password"] {
     schedule(t).forEach(function (rd) {
       rd.games.forEach(function (x) { if (x.key === key) g = x; });
     });
-    if (!g || t.status === 'finished') return;
+    if (!g || t.status === 'finished' || !unlocked(t) || isLeft(t, g.a) || isLeft(t, g.b)) return;
     match = {
       names: { a: t.players[g.a], b: t.players[g.b] },
       raceTo: t.raceTo, breakRule: 'alternate', firstBreak: 'a', history: [],
@@ -1472,42 +1602,90 @@ input[type="text"], input[type="password"] {
     saveMatch();
     showView();
   }
-  function endTournament(id) {
+  function updateTour(id, patch) {
     var local = pendingT.filter(function (r) { return r.id === id; })[0];
     if (local) {
-      local.status = 'finished';
+      Object.keys(patch).forEach(function (k) { local[k] = patch[k]; });
       storeSet(K_PENDING_T, pendingT);
       render();
       return;
     }
     if (!db) return;
-    db.doc('tournaments/' + id).update({ status: 'finished' }).then(function () {
+    db.doc('tournaments/' + id).update(patch).then(function () {
       sharedT = (sharedT || []).map(function (r) {
         if (r.id !== id) return r;
-        var c = cleanTour(r.id, r);
-        c.status = 'finished';
-        return c;
+        var merged = tourBody(r);
+        Object.keys(patch).forEach(function (k) { merged[k] = patch[k]; });
+        return cleanTour(r.id, merged) || r;
       });
       render();
     }, function () {
-      say('The tournament could not be ended. Your access to this page may not allow it.');
+      say('That change could not be saved. Your access to this page may not allow it.');
     });
   }
+  function endTournament(id) { updateTour(id, { status: 'finished' }); }
+
   function onTourClick(e) {
     var b = e.target.closest ? e.target.closest('button') : null;
     var t = currentTour();
-    if (!b || !t) return;
+    if (!b || !t || !unlocked(t)) return;
     if (b.dataset.play) { startFixture(t, b.dataset.play); return; }
-    if (b.dataset.act === 'new') { showTForm = true; render(); return; }
-    if (b.dataset.act !== 'end') return;
-    if (b.dataset.sure || b.dataset.armed) { endTournament(t.id); return; }
-    b.dataset.armed = '1';
-    b.textContent = 'Tap again to end it';
-    setTimeout(function () {
-      if (!b.isConnected) return;
-      delete b.dataset.armed;
-      b.textContent = 'End tournament';
-    }, 4000);
+    if (!b.dataset.clear) return;
+    if (!b.dataset.armed) {
+      b.dataset.armed = '1';
+      b.textContent = 'Tap again';
+      setTimeout(function () {
+        if (!b.isConnected) return;
+        delete b.dataset.armed;
+        b.textContent = 'Clear';
+      }, 4000);
+      return;
+    }
+    var m = tourResults(t)[b.dataset.clear];
+    if (m) removeResult(m.id);
+  }
+  function tryUnlock(ev) {
+    ev.preventDefault();
+    var t = currentTour(), input = $('tCodeIn'), err = $('tLockError');
+    if (!t || !t.code) return;
+    var code = input.value.trim();
+    var ok = /^\d{4}$/.test(code) && codeHash(t.id, code) === t.code;
+    if (!ok) {
+      err.textContent = /^\d{4}$/.test(code) ? 'That is not the passcode for this tournament.' : 'The passcode is 4 digits.';
+      err.hidden = false;
+      input.value = '';
+      input.focus();
+      return;
+    }
+    err.hidden = true;
+    input.value = '';
+    setUnlocked(t, true);
+    render();
+  }
+  function manageError(text) {
+    var e = $('tManageError');
+    e.textContent = text || '';
+    e.hidden = !text;
+  }
+  function addToTour() {
+    var t = currentTour(), input = $('tAddIn'), name = cleanName(input.value);
+    if (!t || !unlocked(t) || !name) return;
+    var idx = -1;
+    t.players.forEach(function (p, i) { if (nameKey(p) === nameKey(name)) idx = i; });
+    if (idx > -1 && !isLeft(t, idx)) { manageError(name + ' is already in.'); return; }
+    if (idx < 0 && t.players.length >= MAX_PLAYERS) { manageError('A tournament takes up to ' + MAX_PLAYERS + ' players.'); return; }
+    manageError('');
+    input.value = '';
+    if (idx > -1) updateTour(t.id, { left: t.left.filter(function (i) { return i !== idx; }) });
+    else updateTour(t.id, { players: t.players.concat([name]) });
+  }
+  function setLeft(i, gone) {
+    var t = currentTour();
+    if (!t || !unlocked(t) || i < 0 || i >= t.players.length) return;
+    var left = t.left.filter(function (x) { return x !== i; });
+    if (gone) left.push(i);
+    manageError('');
+    updateTour(t.id, { left: left });
   }
 
   /* ---------- new tournament form ---------- */
@@ -1560,14 +1738,20 @@ input[type="text"], input[type="password"] {
     ev.preventDefault();
     if (cleanName($('tPlayer').value) && !addPlayer()) return;   // a name still in the box counts
     if (draft.players.length < 2) { tError('Add at least 2 players.'); $('tPlayer').focus(); return; }
+    var code = $('tCode').value.trim();
+    if (!/^\d{4}$/.test(code)) { tError('Set a 4-digit organiser passcode.'); $('tCode').focus(); return; }
     tError('');
-    var rec = cleanTour('t' + newId(), {
+    var tid = 't' + newId();
+    var rec = cleanTour(tid, {
       name: draft.name, players: draft.players, meetings: draft.meetings, raceTo: draft.raceTo,
-      at: new Date().toISOString(), status: 'open'
+      at: new Date().toISOString(), status: 'open', code: codeHash(tid, code)
     });
     if (!rec) return;
     pendingT.push(rec);
     storeSet(K_PENDING_T, pendingT);
+    setUnlocked(rec, true);     // whoever sets it up can run it from this phone
+    selectTour(rec.id);
+    $('tCode').value = '';
     draft.name = '';
     $('tName').value = '';
     storeSet(K_TDRAFT, draft);
@@ -1825,6 +2009,12 @@ input[type="text"], input[type="password"] {
       var b = e.target.closest ? e.target.closest('button[data-id]') : null;
       if (!b) return;
       var id = b.dataset.id;
+      var hit = allResults().filter(function (r) { return r.id === id; })[0];
+      var owner = hit && hit.t ? allTours().filter(function (x) { return x.id === hit.t; })[0] : null;
+      if (owner && !unlocked(owner)) {
+        say('That result belongs to a locked tournament. Unlock it in the Tournament tab first.');
+        return;
+      }
       clearTimeout(armedTimer);
       if (armedId === id) { armedId = null; removeResult(id); return; }
       var old = armedId && $('recentList').querySelector('button[data-id="' + armedId + '"]');
@@ -1867,6 +2057,45 @@ input[type="text"], input[type="password"] {
     $('tRaceUp').addEventListener('click', function () { draft.raceTo = Math.min(MAX_RACE, draft.raceTo + 1); drawDraft(); });
     $('tCancel').addEventListener('click', function () { showTForm = false; formPinned = false; render(); });
     $('tView').addEventListener('click', onTourClick);
+    $('tLock').addEventListener('submit', tryUnlock);
+    $('tAddBtn').addEventListener('click', function () { addToTour(); $('tAddIn').focus(); });
+    $('tAddIn').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); addToTour(); }
+    });
+    $('tRoster').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-i]') : null;
+      if (b) setLeft(+b.dataset.i, !b.dataset.gone);
+    });
+    $('tEndBtn').addEventListener('click', function () {
+      var t = currentTour(), b = $('tEndBtn');
+      if (!t || !unlocked(t)) return;
+      if (b.dataset.sure || b.dataset.armed) { delete b.dataset.armed; endTournament(t.id); return; }
+      b.dataset.armed = '1';
+      b.textContent = 'Tap again to end it';
+      setTimeout(function () {
+        if (!b.dataset.armed) return;
+        delete b.dataset.armed;
+        b.textContent = 'End tournament';
+      }, 4000);
+    });
+    $('tLockBtn').addEventListener('click', function () {
+      var t = currentTour();
+      if (t) { setUnlocked(t, false); render(); }
+    });
+    $('tNewBtn').addEventListener('click', function () {
+      showTForm = true;
+      render();
+      try { window.scrollTo(0, 0); } catch (e) {}
+    });
+    $('tAll').addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-view]') : null;
+      if (!b) return;
+      selectTour(b.dataset.view);
+      $('tCodeIn').value = '';
+      $('tLockError').hidden = true;
+      render();
+      try { window.scrollTo(0, 0); } catch (err) {}
+    });
 
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !$('sheet').hidden) closeSheet();
@@ -1895,6 +2124,8 @@ input[type="text"], input[type="password"] {
       draft.raceTo = toInt(d.raceTo, MAX_RACE) || 5;
     }
     $('tName').value = draft.name;
+    var savedTour = storeGet(K_SELT);
+    if (typeof savedTour === 'string') selTour = savedTour;
     wire();
     renderRace();
     drawDraft();
