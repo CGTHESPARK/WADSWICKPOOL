@@ -9,3 +9,5 @@ The page opens with a password screen. The password is not stored in this reposi
 only a scrambled check value. It keeps casual visitors out and is not strong security.
 
 Served by GitHub Pages from the `main` branch. `CNAME` holds the custom domain.
+
+`jspdf.umd.min.js` is the jsPDF library (MIT licence), used by the Export PDF buttons.

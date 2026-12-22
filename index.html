@@ -226,7 +226,7 @@ h3 { font-size: 1.25rem; color: var(--muted); }
   overflow-wrap: anywhere;
 }
 .lb.tt .who strong { font-size: 1.25rem; }
-.stack > .row { display: flex; }
+.stack > .row, .board-col > .row { display: flex; flex-wrap: wrap; }
 .setup {
   min-width: 0;
   display: grid;
@@ -618,7 +618,10 @@ input[type="text"], input[type="password"] {
         <h3>All tournaments</h3>
         <ul class="plain" id="tAll"></ul>
       </div>
-      <div class="row"><button class="btn" id="tNewBtn" type="button">New tournament</button></div>
+      <div class="row">
+        <button class="btn" id="tPdfBtn" type="button">Export PDF</button>
+        <button class="btn" id="tNewBtn" type="button">New tournament</button>
+      </div>
     </div>
     <form class="setup" id="tForm" novalidate hidden>
       <h2>New tournament</h2>
@@ -683,6 +686,7 @@ input[type="text"], input[type="password"] {
         <h3>Recent matches</h3>
         <ul class="plain" id="recentList"></ul>
       </div>
+      <div class="row" id="lbPdfRow" hidden><button class="btn" id="lbPdfBtn" type="button">Export PDF</button></div>
   </section>
 
   <section class="panel" id="panel-rules" aria-labelledby="rulesTitle" hidden>
@@ -1246,6 +1250,7 @@ input[type="text"], input[type="password"] {
       recent.appendChild(li);
     });
     $('recentBlock').hidden = !list.length;
+    $('lbPdfRow').hidden = !list.length;
 
     var dl = $('knownNames');
     dl.textContent = '';
@@ -1688,6 +1693,192 @@ input[type="text"], input[type="password"] {
     updateTour(t.id, { left: left });
   }
 
+  /* =====================================================================
+     PDF export: the tournament table and fixtures, or the leaderboard
+     ===================================================================== */
+  var pdfLib = null;
+  function loadPdfLib() {
+    if (!pdfLib) {
+      pdfLib = new Promise(function (resolve, reject) {
+        if (window.jspdf && window.jspdf.jsPDF) { resolve(window.jspdf.jsPDF); return; }
+        var s = document.createElement('script');
+        s.src = 'jspdf.umd.min.js';
+        s.onload = function () {
+          if (window.jspdf && window.jspdf.jsPDF) resolve(window.jspdf.jsPDF);
+          else reject(new Error('pdf library missing'));
+        };
+        s.onerror = function () { reject(new Error('pdf library did not load')); };
+        document.head.appendChild(s);
+      });
+      pdfLib.catch(function () { pdfLib = null; });
+    }
+    return pdfLib;
+  }
+  // The PDF's built-in font covers Western European letters only.
+  function pdfText(v) {
+    return String(v).replace(/\u2212/g, '-').replace(/[^\x20-\x7e\u00a0-\u00ff\u2013\u2014\u2018\u2019\u201c\u201d]/g, '?');
+  }
+  function logoForPdf() {
+    try {
+      var img = document.querySelector('.masthead img');
+      if (!img || !img.naturalWidth) return null;
+      var c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      c.getContext('2d').drawImage(img, 0, 0);
+      return { data: c.toDataURL('image/png'), ratio: img.naturalWidth / img.naturalHeight };
+    } catch (e) { return null; }
+  }
+  function shortDate(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  function pdfSheet(JsPDF, title, sub) {
+    var doc = new JsPDF({ unit: 'pt', format: 'a4' });
+    var W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 48, y = M;
+    var sheet = {
+      doc: doc, left: M, right: W - M,
+      need: function (h) { if (y + h > H - M) { doc.addPage(); y = M + 10; } },
+      heading: function (text) {
+        sheet.need(64);
+        y += 16;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(20);
+        doc.text(pdfText(text), M, y);
+        y += 7;
+        doc.setDrawColor(120); doc.setLineWidth(0.8); doc.line(M, y, W - M, y);
+        y += 17;
+      },
+      sub: function (text) {
+        sheet.need(46);
+        y += 8;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(20);
+        doc.text(pdfText(text), M, y);
+        y += 17;
+      },
+      note: function (text) {
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(95);
+        var lines = doc.splitTextToSize(pdfText(text), W - 2 * M);
+        sheet.need(lines.length * 12 + 6);
+        doc.text(lines, M, y);
+        y += lines.length * 12 + 6;
+      },
+      // cells: [text, x, align, bold]
+      row: function (cells, style) {
+        style = style || {};
+        sheet.need(20);
+        doc.setFontSize(style.size || 10.5);
+        doc.setTextColor(style.muted ? 110 : 20);
+        cells.forEach(function (c) {
+          doc.setFont('helvetica', c[3] || style.bold ? 'bold' : 'normal');
+          doc.text(pdfText(c[0]), c[1], y, { align: c[2] || 'left' });
+        });
+        y += 6;
+        doc.setDrawColor(style.bold ? 150 : 218); doc.setLineWidth(0.4); doc.line(M, y, W - M, y);
+        y += 13;
+      }
+    };
+    var logo = logoForPdf(), x = M;
+    if (logo) {
+      try { doc.addImage(logo.data, 'PNG', M, y - 6, 50 * logo.ratio, 50); x = M + 50 * logo.ratio + 14; } catch (e) {}
+    }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(19); doc.setTextColor(20);
+    doc.text(pdfText(title), x, y + 14);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(95);
+    doc.text(pdfText(sub), x, y + 31);
+    y += 64;
+    return sheet;
+  }
+  function pdfName(label) {
+    var slug = String(label).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'pool';
+    return 'wadswick-pool-' + slug + '-' + new Date().toISOString().slice(0, 10) + '.pdf';
+  }
+  function exportPdf(btn, title, label, build) {
+    var was = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Making PDF\u2026';
+    var finish = function (msg) {
+      btn.disabled = false;
+      btn.textContent = was;
+      if (msg) say(msg);
+    };
+    loadPdfLib().then(function (JsPDF) {
+      var sheet = pdfSheet(JsPDF, title, 'Wadswick Padel \u00b7 American 8-ball \u00b7 exported ' + shortDate(new Date().toISOString()));
+      build(sheet);
+      var name = pdfName(label);
+      if (window.claude && window.claude.use) {       // inside Claude the page hands the file over to be saved
+        return window.claude.use('downloads').then(function (dl) {
+          if (!dl) throw { code: 'unavailable' };
+          return dl.save({ filename: name, data: sheet.doc.output('blob') });
+        });
+      }
+      sheet.doc.save(name);
+    }).then(function () { finish('PDF exported.'); }, function (err) {
+      var code = err && err.code;
+      if (code === 'declined') finish('');
+      else if (code) finish('This view cannot save files. Open the website in a browser to export the PDF.');
+      else finish('The PDF could not be made. Check the connection and try again.');
+    });
+  }
+  function exportTournament() {
+    var t = currentTour();
+    if (!t) return;
+    var res = tourResults(t), rounds = tourRounds(t, res), table = tourTable(t, rounds, res);
+    var total = 0, played = 0;
+    rounds.forEach(function (rd) { rd.games.forEach(function (g) { total++; if (res[g.key]) played++; }); });
+    var active = t.players.length - t.left.length;
+    var title = t.name || 'Tournament';
+    exportPdf($('tPdfBtn'), title, title, function (s) {
+      var L = s.left, R = s.right;
+      s.note(plural(active, 'player', 'players') + '. Everyone plays everyone ' + TIMES[t.meetings] + '. Race to ' + t.raceTo + '. ' +
+        played + ' of ' + plural(total, 'match', 'matches') + ' played. ' + (t.status === 'finished' ? 'Tournament finished.' : 'Tournament in progress.'));
+      s.heading('Table');
+      s.row([['#', L], ['Player', L + 28], ['P', R - 150, 'right'], ['W', R - 100, 'right'], ['L', R - 50, 'right'], ['+/-', R, 'right']], { bold: true, size: 9.5 });
+      table.forEach(function (p, i) {
+        var d = p.rf - p.ra;
+        s.row([[i + 1, L], [p.name + (p.left ? ' (left)' : ''), L + 28, 'left', true], [p.p, R - 150, 'right'], [p.w, R - 100, 'right'],
+          [p.l, R - 50, 'right'], [(d > 0 ? '+' : '') + d, R, 'right', true]]);
+      });
+      s.note('P played, W won, L lost. +/- is racks won minus racks lost. Most wins is top, then the best rack difference.');
+      s.heading('Fixtures and results');
+      rounds.forEach(function (rd) {
+        s.sub('Round ' + rd.no + (rd.bye >= 0 ? '  (' + t.players[rd.bye] + ' sits out)' : ''));
+        rd.games.forEach(function (g) {
+          var A = t.players[g.a], B = t.players[g.b], m = res[g.key];
+          if (m) s.row([[A + ' v ' + B, L], [racksFor(m, A) + DASH + racksFor(m, B), R - 110, 'right', true], [shortDate(m.at), R, 'right']]);
+          else s.row([[A + ' v ' + B, L], ['To play', R, 'right']], { muted: true });
+        });
+      });
+    });
+  }
+  function exportLeaderboard() {
+    var list = allResults();
+    if (!list.length) return;
+    var st = standings(list);
+    exportPdf($('lbPdfBtn'), 'Leaderboard', 'leaderboard', function (s) {
+      var L = s.left, R = s.right;
+      s.note('Ranked by the share of racks won. A player is ranked once they have played ' + MIN_RACKS + ' racks.');
+      s.heading('Rankings');
+      if (!st.ranked.length) s.note('Nobody has played ' + MIN_RACKS + ' racks yet.');
+      else {
+        s.row([['#', L], ['Player', L + 28], ['Matches won', R - 190, 'right'], ['Racks', R - 90, 'right'], ['Win %', R, 'right']], { bold: true, size: 9.5 });
+        st.ranked.forEach(function (p, i) {
+          s.row([[i + 1, L], [p.name, L + 28, 'left', true], [p.mw + ' of ' + p.mp, R - 190, 'right'], [p.rw + DASH + p.rl, R - 90, 'right'],
+            [Math.round(p.pct * 100) + '%', R, 'right', true]]);
+        });
+      }
+      if (st.waiting.length) {
+        s.heading('Not ranked yet');
+        st.waiting.forEach(function (p) {
+          s.row([[p.name, L, 'left', true], [p.played + ' of ' + MIN_RACKS + ' racks played', R, 'right']]);
+        });
+      }
+      s.heading('Recent matches');
+      list.slice(0, 40).forEach(function (m) {
+        s.row([[m.a + ' v ' + m.b, L], [m.ra + DASH + m.rb, R - 110, 'right', true], [shortDate(m.at), R, 'right']]);
+      });
+    });
+  }
+
   /* ---------- new tournament form ---------- */
   function tError(text) {
     var e = $('tError');
@@ -2057,6 +2248,8 @@ input[type="text"], input[type="password"] {
     $('tRaceUp').addEventListener('click', function () { draft.raceTo = Math.min(MAX_RACE, draft.raceTo + 1); drawDraft(); });
     $('tCancel').addEventListener('click', function () { showTForm = false; formPinned = false; render(); });
     $('tView').addEventListener('click', onTourClick);
+    $('tPdfBtn').addEventListener('click', exportTournament);
+    $('lbPdfBtn').addEventListener('click', exportLeaderboard);
     $('tLock').addEventListener('submit', tryUnlock);
     $('tAddBtn').addEventListener('click', function () { addToTour(); $('tAddIn').focus(); });
     $('tAddIn').addEventListener('keydown', function (e) {
