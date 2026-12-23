@@ -960,6 +960,11 @@ input[type="text"], input[type="password"] {
   'use strict';
 
   var MIN_RACKS = 8;          // racks a player must have played to be ranked
+  // Shared database (Supabase). Both values are public by design: the database itself checks the
+  // site password before it reads or saves anything. Left empty, results stay on each phone.
+  var SUPABASE_URL = 'https://zffahvfvowanjglclgbm.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_9j8k95NXFWE0IFCyurA7CQ_6n11_CDM';
+  var K_API = 'eightball-api-v1';         // this phone's proof that it knows the site password
   var MAX_RACE = 15;
   var MAX_PLAYERS = 16;       // set up here because saved tournaments are read back before anything else runs
   var K_MATCH = 'eightball-match-v1';     // match in progress on this phone
@@ -1107,9 +1112,9 @@ input[type="text"], input[type="password"] {
       flush();
     }, function (err) {
       flushing = false;
-      if (err && err.code === 'unavailable' && retries < 3) {
-        retries += 1;
-        setTimeout(flush, 4000 + Math.random() * 3000);
+      if (err && err.code === 'unavailable') {
+        // no signal or a busy server: it stays on this phone and goes up when the store next answers
+        if (retries < 3) { retries += 1; setTimeout(flush, 4000 + Math.random() * 3000); }
       } else {
         writeRefused = true;   // kept on this phone instead
       }
@@ -1139,18 +1144,124 @@ input[type="text"], input[type="password"] {
     });
   }
 
+  /* Supabase, wrapped to look like the store the rest of the page already talks to.
+     The page never touches the tables themselves: it calls four database functions, and each
+     one checks this phone's site-password key before it reads or saves anything. */
+  var apiKeyMem = null;
+  function apiKey() { return apiKeyMem || storeGet(K_API); }
+  function supabaseStore() {
+    var subs = { matches: [], tournaments: [] };
+    var cache = { matches: {}, tournaments: {} };
+    var writeSeq = 0, loading = false, stopped = false;
+    function rpc(fn, args) {
+      args.p_key = apiKey();
+      var headers = { 'Content-Type': 'application/json', apikey: SUPABASE_KEY };
+      if (/^eyJ/.test(SUPABASE_KEY)) headers.Authorization = 'Bearer ' + SUPABASE_KEY;   // older style keys only
+      return fetch(SUPABASE_URL.replace(/\/+$/, '') + '/rest/v1/rpc/' + fn, {
+        method: 'POST', headers: headers, body: JSON.stringify(args)
+      }).then(function (r) {
+        return r.text().then(function (text) {
+          var j = null;
+          try { j = text ? JSON.parse(text) : null; } catch (e) {}
+          if (r.ok) return j;
+          var msg = (j && j.message) || ('HTTP ' + r.status);
+          var e = new Error(msg);
+          e.code = /site key/i.test(msg) ? 'denied'
+            : (r.status >= 500 || r.status === 429 || r.status === 408) ? 'unavailable' : 'invalid_argument';
+          throw e;
+        });
+      }, function () {
+        var e = new Error('no connection');
+        e.code = 'unavailable';
+        throw e;
+      });
+    }
+    function emit(name) {
+      var snap = {
+        docs: Object.keys(cache[name]).map(function (id) {
+          return { id: id, exists: true, data: function () { return cache[name][id]; } };
+        }),
+        metadata: { fromCache: false, hasPendingWrites: false }
+      };
+      subs[name].forEach(function (s) { s.next(snap); });
+    }
+    function index(list) {
+      var o = {};
+      (Array.isArray(list) ? list : []).forEach(function (d) { if (d && typeof d.id === 'string') o[d.id] = d; });
+      return o;
+    }
+    function load() {
+      if (loading || stopped) return;
+      loading = true;
+      var seq = writeSeq;
+      rpc('pool_load', {}).then(function (j) {
+        loading = false;
+        if (seq !== writeSeq) { load(); return; }     // something was saved meanwhile: read again
+        cache.matches = index(j && j.matches);
+        cache.tournaments = index(j && j.tournaments);
+        emit('tournaments');
+        emit('matches');
+      }, function (err) {
+        loading = false;
+        if (err.code !== 'denied') return;            // anything else: keep what is showing and try again later
+        stopped = true;
+        apiKeyMem = null;
+        storeSet(K_API, null);                        // so the next visit asks for the site password again
+        subs.matches.concat(subs.tournaments).forEach(function (s) { if (s.error) s.error(err); });
+      });
+    }
+    function save(fn, args, apply) {
+      return rpc(fn, args).then(function () { writeSeq += 1; apply(); });
+    }
+    setInterval(function () { if (document.visibilityState === 'visible') load(); }, 20000);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') load(); });
+    setTimeout(load, 0);      // once the listeners below are attached
+    return {
+      collection: function (name) {
+        return { onSnapshot: function (next, error) { subs[name].push({ next: next, error: error }); return function () {}; } };
+      },
+      doc: function (path) {
+        var parts = path.split('/'), name = parts[0], id = parts[1], isT = name === 'tournaments';
+        var put = function (body) {
+          return save(isT ? 'pool_put_tournament' : 'pool_put_match', { p_id: id, p_body: body }, function () {
+            var row = { id: id };
+            Object.keys(body).forEach(function (k) { row[k] = body[k]; });
+            cache[name][id] = row;
+            emit(name);
+          });
+        };
+        return {
+          set: put,
+          update: function (patch) {
+            var cur = cache[name][id];
+            if (!cur || !isT) { var e = new Error('not found'); e.code = 'not_found'; return Promise.reject(e); }
+            var body = {};
+            Object.keys(cur).forEach(function (k) { if (k !== 'id') body[k] = cur[k]; });
+            Object.keys(patch).forEach(function (k) { body[k] = patch[k]; });
+            return put(body);
+          },
+          delete: function () {
+            return save('pool_delete_match', { p_id: id }, function () { delete cache[name][id]; emit(name); });
+          }
+        };
+      }
+    };
+  }
+
   function initStore() {
     var settle = function (state) {
       clearTimeout(loadTimer);
       storeState = state;
       render();
     };
-    if (!window.claude || !window.claude.use) { settle('none'); return; }
+    var inClaude = !!(window.claude && window.claude.use);
+    var useSupabase = !inClaude && !!(SUPABASE_URL && SUPABASE_KEY);
+    if (!inClaude && !useSupabase) { settle('none'); return; }
     loadTimer = setTimeout(function () {
       if (storeState === 'connecting') { storeState = 'offline'; render(); }
     }, 10000);
     var asked;
-    try { asked = window.claude.use('db'); } catch (e) { settle('none'); return; }
+    try { asked = useSupabase ? supabaseStore() : window.claude.use('db'); } catch (e) { settle('none'); return; }
     Promise.resolve(asked).then(function (ns) {
       if (!ns) { settle('none'); return; }
       db = ns;
@@ -1164,10 +1275,11 @@ input[type="text"], input[type="password"] {
         if (!snap.metadata.fromCache) {
           clearTimeout(loadTimer);
           storeState = 'live';
+          retries = 0;
         }
         render();
         flush();
-      }, function () { settle('dead'); });
+      }, function (err) { settle(err && err.code === 'denied' ? 'denied' : 'dead'); });
       db.collection('tournaments').onSnapshot(function (snap) {
         var list = [];
         snap.docs.forEach(function (d) {
@@ -1193,11 +1305,12 @@ input[type="text"], input[type="password"] {
     var n = pending.length + pendingT.length;
     if (storeState === 'connecting') return 'Loading the leaderboard\u2026';
     if (storeState === 'live') {
-      if (n && writeRefused) return 'Your latest changes are kept on this phone only. Your access to this page does not let you add to the shared leaderboard.';
+      if (n && writeRefused) return 'Your latest changes are kept on this phone only. The shared leaderboard would not accept them.';
       if (n) return 'Saving\u2026';
-      return 'Everyone who can open this page sees the same leaderboard.';
+      return 'Shared leaderboard: everyone sees the same results.';
     }
     if (storeState === 'offline') return 'The shared leaderboard is not answering yet. New results are kept on this phone until it does.';
+    if (storeState === 'denied') return 'The shared leaderboard did not accept this phone\u2019s password. Reload the page and enter the site password again.';
     if (storeState === 'dead') return 'The shared leaderboard stopped answering. New results are kept on this phone.';
     return 'Results are kept on this phone only.';
   }
@@ -2447,8 +2560,15 @@ input[type="text"], input[type="password"] {
     return hsh;
   }
 
+  function apiKeyFor(pw) {
+    var hsh = sha256('wadswickpool-api:' + pw.toLowerCase().replace(/\s+/g, ''));
+    for (var i = 0; i < GATE_ROUNDS; i++) hsh = sha256(hsh + 'wadswickpool-api');
+    return hsh;
+  }
   var insideClaude = !!(window.claude && window.claude.use);
-  if (insideClaude || GATE.length !== 64 || storeGet(K_GATE) === GATE) {
+  var usesSupabase = !!(SUPABASE_URL && SUPABASE_KEY);
+  var needsKey = usesSupabase && !apiKey();     // the shared database wants this phone's key as well
+  if (insideClaude || GATE.length !== 64 || (storeGet(K_GATE) === GATE && !needsKey)) {
     boot();
   } else {
     $('home').hidden = true;
@@ -2472,6 +2592,7 @@ input[type="text"], input[type="password"] {
           return;
         }
         storeSet(K_GATE, GATE);
+        if (usesSupabase) { apiKeyMem = apiKeyFor(input.value); storeSet(K_API, apiKeyMem); }
         $('gate').hidden = true;
         boot();
       }, 30);
